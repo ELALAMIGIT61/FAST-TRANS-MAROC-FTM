@@ -101,10 +101,12 @@ jobs:
             --project-ref ${{ env.SUPABASE_PROJECT_ID }} \
             --password ${{ env.SUPABASE_DB_PASSWORD }}
 
-      - name: Set SMS secrets (only those present in GitHub Secrets)
+      - name: Set SMS and Google Maps secrets (only those present in GitHub Secrets)
         # Option B, lot SMS-2 (11/11/2026) : transmet a Supabase les cles rangees
         # dans GitHub Secrets. Une cle absente est ignoree (le deploiement continue).
         # Les valeurs ne sont jamais affichees (GitHub les masque en plus).
+        # Etape « Cartes et adresses » (migration 086) : ajout de GOOGLE_MAPS_SERVER_KEY
+        # (cle « BiniBinak serveur »), lue seulement par la fonction maps-proxy.
         env:
           ADASMS_API_KEY: ${{ secrets.ADASMS_API_KEY }}
           ADASMS_SENDER_ID: ${{ secrets.ADASMS_SENDER_ID }}
@@ -113,9 +115,10 @@ jobs:
           TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
           TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
           TWILIO_MESSAGING_SERVICE_SID: ${{ secrets.TWILIO_MESSAGING_SERVICE_SID }}
+          GOOGLE_MAPS_SERVER_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
         run: |
           f="$(mktemp)"
-          for n in ADASMS_API_KEY ADASMS_SENDER_ID SEND_SMS_HOOK_SECRET TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM TWILIO_MESSAGING_SERVICE_SID; do
+          for n in ADASMS_API_KEY ADASMS_SENDER_ID SEND_SMS_HOOK_SECRET TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM TWILIO_MESSAGING_SERVICE_SID GOOGLE_MAPS_SERVER_KEY; do
             if [ -n "${!n}" ]; then printf '%s=%s\n' "$n" "${!n}" >> "$f"; echo "secret $n : transmis"; else echo "secret $n : absent (ignore)"; fi
           done
           if [ -s "$f" ]; then supabase secrets set --env-file "$f" --project-ref "$SUPABASE_PROJECT_ID" > /dev/null; fi
@@ -130,6 +133,7 @@ jobs:
           supabase functions deploy send-tracking-sms
           supabase functions deploy send-sms --no-verify-jwt
           supabase functions deploy check-sms-credit
+          supabase functions deploy maps-proxy
           echo "✅ All Edge Functions deployed"
 
       - name: Verify functions deployment
