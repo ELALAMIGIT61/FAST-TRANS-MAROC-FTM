@@ -37,6 +37,10 @@ export interface CreateMissionData {
   // A1 F6 (migration 068) : poids obligatoire pour N2 (transport), facultatif pour VUL
   cargo_weight_kg?: number;
   cargo_volume_m3?: number;
+  // Etape « Cartes et adresses » (migration 086) : point confirme par le client sur la carte.
+  // Renseigne seulement a la creation ; ensuite, l'application ne peut plus le modifier.
+  pickup_pin_confirmed?: boolean;
+  dropoff_pin_confirmed?: boolean;
 }
 
 export interface Mission {
@@ -129,6 +133,8 @@ export async function createMission(
       scheduled_pickup_time: missionData.scheduled_pickup_time,
       cargo_weight_kg: missionData.cargo_weight_kg ?? null,
       cargo_volume_m3: missionData.cargo_volume_m3 ?? null,
+      pickup_pin_confirmed: missionData.pickup_pin_confirmed ?? false,
+      dropoff_pin_confirmed: missionData.dropoff_pin_confirmed ?? false,
       payment_method: 'cash',
       status: 'pending',
     })

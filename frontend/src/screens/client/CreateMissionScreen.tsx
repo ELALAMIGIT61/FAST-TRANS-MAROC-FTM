@@ -26,7 +26,19 @@ import CityPicker from '../../components/CityPicker';
 import { findCity } from '../../constants/moroccoCities';
 import { MAX_LOAD_KG, formatTonnes, parseQuantity } from '../../utils/cargo';
 import { usePendingNavigation } from '../../hooks/usePendingNavigation';
-import { ensureGeocodingPermission, geocodeInCity, districtAt, GeoPoint } from '../../services/geocodingService';
+import { ensureGeocodingPermission, districtAt } from '../../services/geocodingService';
+// Etape « Cartes et adresses » : carte de confirmation de l'epingle (maquette v4 du 03/12/2026)
+import PinConfirmModal, { PinResult } from '../../components/PinConfirmModal';
+import {
+  GeoPoint,
+  MapNotice,
+  MapSettings,
+  DEFAULT_MAP_SETTINGS,
+  getMapSettings,
+  findAddress,
+  distanceM,
+  prepareRoadDistance,
+} from '../../services/mapsService';
 import { getCommissionAmounts, DEFAULT_COMMISSION_AMOUNTS, cleanServerMessage } from '../../services/settingsService';
 import { SavedAddress, listSavedAddresses, markSavedAddressUsed } from '../../services/savedAddressService';
 import SavedAddressList from '../../components/SavedAddressList';
@@ -138,6 +150,44 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   const [cargoVolume, setCargoVolume] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  // Etape « Cartes et adresses » : chaque point est confirme sur la carte avant « Suivant ».
+  // Un point confirme est efface des que l'adresse, la ville ou la source change.
+  type PinState = { point: GeoPoint; district: string | null };
+  const [mapSettings, setMapSettings] = useState<MapSettings>(DEFAULT_MAP_SETTINGS);
+  const [pickupPin, setPickupPin] = useState<PinState | null>(null);
+  const [dropoffPin, setDropoffPin] = useState<PinState | null>(null);
+  // recherches du quartier deja faites pour l'adresse (« Nombre maxi de recherches adresses par epingle »)
+  const [pickupRequery, setPickupRequery] = useState(0);
+  const [dropoffRequery, setDropoffRequery] = useState(0);
+  // « Ma position actuelle » aussi pour la livraison (decision 9.3)
+  const [dropoffCoords, setDropoffCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [isLocatingDropoff, setIsLocatingDropoff] = useState(false);
+  const [isSearching, setIsSearching] = useState<'pickup' | 'dropoff' | null>(null);
+  const [mapFor, setMapFor] = useState<{
+    which: 'pickup' | 'dropoff';
+    initial: GeoPoint;
+    district: string | null;
+    wide: boolean;
+    notice: MapNotice | null;
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    getMapSettings().then((s) => {
+      if (active) setMapSettings(s);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const clearPin = useCallback((which: 'pickup' | 'dropoff') => {
+    if (which === 'pickup') {
+      setPickupPin(null);
+      setPickupRequery(0);
+    } else {
+      setDropoffPin(null);
+      setDropoffRequery(0);
+    }
+  }, []);
   // Refonte du 25/11/2026 (fiche de travail validee le 24/11/2026) : la saisie
   // se fait en 3 etapes sur ce meme ecran ; les informations restent en
   // memoire quand le client avance ou recule. L'envoi ne change pas.
@@ -186,11 +236,14 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
       setPickupLandmark(a.landmark ?? '');
       setPickupCoords(null);
       setPickupSaved(a);
+      clearPin('pickup');
     } else {
       setDropoffAddress(a.address);
       setDropoffCity(known ? known.name : a.city);
       setDropoffLandmark(a.landmark ?? '');
+      setDropoffCoords(null);
       setDropoffSaved(a);
+      clearPin('dropoff');
     }
     setSavedListFor(null);
   };
@@ -201,6 +254,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     if (result.success && result.latitude && result.longitude) {
       setPickupCoords({ lat: result.latitude, lng: result.longitude });
       setPickupSaved(null);
+      clearPin('pickup');
       const geo = await reverseGeocode(result.latitude, result.longitude);
       setPickupAddress(geo.address);
       const known = findCity(geo.city);
@@ -209,7 +263,24 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
       showMessage('Localisation', result.error ?? 'Erreur inconnue');
     }
     setIsLocating(false);
-  }, []);
+  }, [clearPin]);
+
+  const locateDropoff = useCallback(async () => {
+    setIsLocatingDropoff(true);
+    const result = await getClientCurrentLocation();
+    if (result.success && result.latitude && result.longitude) {
+      setDropoffCoords({ lat: result.latitude, lng: result.longitude });
+      setDropoffSaved(null);
+      clearPin('dropoff');
+      const geo = await reverseGeocode(result.latitude, result.longitude);
+      setDropoffAddress(geo.address);
+      const known = findCity(geo.city);
+      setDropoffCity(known ? known.name : geo.city);
+    } else {
+      showMessage('Localisation', result.error ?? 'Erreur inconnue');
+    }
+    setIsLocatingDropoff(false);
+  }, [clearPin]);
 
   // Session 3.4 : plus de localisation automatique a l'ouverture de la page.
   // Le client la demande lui-meme avec le bouton « Ma position actuelle ».
@@ -219,33 +290,101 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   // A1 (correction 15) : le GPS n'est plus obligatoire ; il faut une adresse et une ville.
   const canSubmit =
     !!pickupAddress.trim() && !!pickupCity && !!dropoffAddress.trim() && !!dropoffCity &&
+    !!pickupPin && !!dropoffPin &&
     !!vehicleCategory && !!scheduledPickupTime && !isLoading &&
     (!weightRequired || !!cargoWeight.trim());
 
-  // Situe une adresse tapee. Si elle est introuvable, le client choisit :
-  // corriger l'adresse, ou continuer avec le centre de la ville choisie.
-  const resolvePoint = async (
-    address: string,
-    city: string,
-    label: string,
-    permission: boolean
-  ): Promise<(GeoPoint & { precise: boolean }) | null> => {
-    const precise = permission ? await geocodeInCity(address, city) : null;
-    if (precise) return { ...precise, precise: true };
-    const center = findCity(city);
-    if (!center) {
-      showMessage(label, `Choisissez la ville dans la liste pour situer l'adresse « ${address} ».`);
-      return null;
+  // Etape « Cartes et adresses » : ouvre la carte de confirmation pour une adresse.
+  // Point de depart : point deja confirme, sinon position GPS, sinon point appris d'une
+  // adresse enregistree, sinon recherche de l'adresse (telephone ou Google selon le
+  // reglage de la ville), sinon centre de la ville (secours).
+  const openMap = async (which: 'pickup' | 'dropoff') => {
+    const isPickup = which === 'pickup';
+    const address = (isPickup ? pickupAddress : dropoffAddress).trim();
+    const city = isPickup ? pickupCity : dropoffCity;
+    const label = isPickup ? 'Adresse de chargement' : 'Adresse de livraison';
+    if (!address) {
+      showMessage(label, isPickup ? "Indiquez l'adresse de chargement." : "Indiquez l'adresse de livraison.");
+      return;
     }
-    const reason = permission
-      ? `L'adresse « ${address} » n'a pas pu être située précisément.`
-      : `Sans l'accès à la position, l'adresse « ${address} » ne peut pas être située précisément.`;
-    const goOn = await confirmAction(
-      label,
-      `${reason} La mission sera placée au centre de ${center.name}. Le chauffeur verra votre adresse complète.`,
-      { confirmLabel: 'Continuer', cancelLabel: "Corriger l'adresse" }
+    if (!city) {
+      showMessage(label, 'Choisissez la ville dans la liste.');
+      return;
+    }
+    const pin = isPickup ? pickupPin : dropoffPin;
+    if (pin) {
+      setMapFor({ which, initial: pin.point, district: pin.district, wide: false, notice: null });
+      return;
+    }
+    const coords = isPickup ? pickupCoords : dropoffCoords;
+    const saved = isPickup ? pickupSaved : dropoffSaved;
+    const known = coords ?? (saved && saved.lat != null && saved.lng != null ? { lat: saved.lat, lng: saved.lng } : null);
+    setIsSearching(which);
+    try {
+      if (known) {
+        // quartier par le telephone (gratuit), comme avant
+        const district = (await ensureGeocodingPermission()) ? await districtAt(known) : null;
+        setMapFor({ which, initial: known, district, wide: false, notice: coords ? null : { kind: 'learned' } });
+        return;
+      }
+      const res = await findAddress(address, city);
+      if (res.point) {
+        setMapFor({ which, initial: res.point, district: res.district, wide: false, notice: res.notice });
+        return;
+      }
+      const center = findCity(city);
+      if (!center) {
+        showMessage(label, `Choisissez la ville dans la liste pour situer l'adresse « ${address} ».`);
+        return;
+      }
+      setMapFor({
+        which,
+        initial: { lat: center.lat, lng: center.lng },
+        district: null,
+        wide: true,
+        notice: res.notice ?? { kind: 'secours' },
+      });
+    } finally {
+      setIsSearching(null);
+    }
+  };
+
+  const onPinConfirmed = (r: PinResult) => {
+    if (!mapFor) return;
+    if (mapFor.which === 'pickup') {
+      setPickupPin({ point: r.point, district: r.district });
+      setPickupRequery(r.requeryUsed);
+    } else {
+      setDropoffPin({ point: r.point, district: r.district });
+      setDropoffRequery(r.requeryUsed);
+    }
+    setMapFor(null);
+  };
+
+  // « ✅ Point confirmé » ou « Point à confirmer sur la carte » sous chaque adresse
+  const renderPinLine = (which: 'pickup' | 'dropoff') => {
+    const pin = which === 'pickup' ? pickupPin : dropoffPin;
+    if (pin) {
+      return (
+        <View style={styles.pinOk}>
+          <Text style={styles.pinOkText}>✅ Point confirmé</Text>
+          <TouchableOpacity onPress={() => openMap(which)} disabled={isSearching !== null}>
+            <Text style={styles.pinLink}>Modifier le point</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return (
+      <TouchableOpacity style={styles.pinTodo} onPress={() => openMap(which)} disabled={isSearching !== null}>
+        {isSearching === which ? (
+          <ActivityIndicator color="#8A1C27" />
+        ) : (
+          <Text style={styles.pinTodoText}>
+            📍 Point à confirmer sur la carte — <Text style={styles.pinTodoLink}>Confirmer le point</Text>
+          </Text>
+        )}
+      </TouchableOpacity>
     );
-    return goOn ? { lat: center.lat, lng: center.lng, precise: false } : null;
   };
 
   // Controles a chaque « Suivant » (memes regles qu'a l'envoi). Le bouton reste
@@ -255,6 +394,8 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     if (!pickupCity) return 'Choisissez la ville de chargement dans la liste.';
     if (!dropoffAddress.trim()) return "Indiquez l'adresse de livraison.";
     if (!dropoffCity) return 'Choisissez la ville de livraison dans la liste.';
+    if (!pickupPin) return 'Confirmez le point de chargement sur la carte.';
+    if (!dropoffPin) return 'Confirmez le point de livraison sur la carte.';
     return null;
   };
   const checkStep2 = (): { title: string; text: string } | null => {
@@ -270,12 +411,21 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     }
     return null;
   };
-  const handleNext = () => {
+  const handleNext = async () => {
     if (step === 1) {
       const msg = checkStep1();
       if (msg) {
         showMessage('Trajet', msg);
         return;
+      }
+      // Decision 9.3 : chargement et livraison trop proches, le client verifie
+      if (pickupPin && dropoffPin && distanceM(pickupPin.point, dropoffPin.point) < mapSettings.minPickupDropoffM) {
+        const goOn = await confirmAction(
+          'Vérifiez vos adresses',
+          `Le chargement et la livraison sont à moins de ${Math.round(mapSettings.minPickupDropoffM)} m l'un de l'autre. Est-ce bien voulu ?`,
+          { confirmLabel: 'Continuer quand même', cancelLabel: 'Vérifier mes adresses' }
+        );
+        if (!goOn) return;
       }
       goToStep(2);
     } else if (step === 2) {
@@ -327,45 +477,27 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         goToStep(2); // « Modifier » la date
         return;
       }
-      const permission = await ensureGeocodingPermission();
-      // Lot 5 (C3) : point precis d'une adresse enregistree, s'il existe
-      const savedPoint = (a: SavedAddress | null) =>
-        a && a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng, precise: true } : null;
-      const pickup = pickupCoords
-        ? { ...pickupCoords, precise: true }
-        : savedPoint(pickupSaved) ??
-          (await resolvePoint(pickupAddress.trim(), pickupCity, 'Adresse de chargement', permission));
-      if (!pickup) {
-        goToStep(1); // « Corriger l'adresse »
-        return;
-      }
-      const dropoff =
-        savedPoint(dropoffSaved) ??
-        (await resolvePoint(dropoffAddress.trim(), dropoffCity, 'Adresse de livraison', permission));
-      if (!dropoff) {
-        goToStep(1); // « Corriger l'adresse »
-        return;
-      }
-      // A1 (migration 072) : quartier deduit de la position (pas de saisie du
-      // client). Pas de quartier si l'adresse a ete placee au centre de la
-      // ville : il serait faux ; la ville seule est alors montree.
-      const [pickupDistrict, dropoffDistrict] = await Promise.all([
-        permission && pickup.precise ? districtAt(pickup) : Promise.resolve(null),
-        permission && dropoff.precise ? districtAt(dropoff) : Promise.resolve(null),
-      ]);
+      // Etape « Cartes et adresses » : les deux points ont ete confirmes sur la carte (etape 1).
+      const pickup = pickupPin!;
+      const dropoff = dropoffPin!;
+      // Distance par la route rangee dans le carnet du serveur, reprise a la creation
+      // de la mission (migration 086) ; sans reponse, vol d'oiseau.
+      await prepareRoadDistance(pickup.point, dropoff.point);
 
       const result = await createMission(clientProfileId, {
         vehicle_category: vehicleCategory!,
-        pickup_lat: pickup.lat,
-        pickup_lng: pickup.lng,
+        pickup_lat: pickup.point.lat,
+        pickup_lng: pickup.point.lng,
         pickup_address: pickupAddress.trim(),
         pickup_city: pickupCity,
-        dropoff_lat: dropoff.lat,
-        dropoff_lng: dropoff.lng,
+        dropoff_lat: dropoff.point.lat,
+        dropoff_lng: dropoff.point.lng,
         dropoff_address: dropoffAddress.trim(),
         dropoff_city: dropoffCity,
-        pickup_district: pickupDistrict,
-        dropoff_district: dropoffDistrict,
+        pickup_district: pickup.district,
+        dropoff_district: dropoff.district,
+        pickup_pin_confirmed: true,
+        dropoff_pin_confirmed: true,
         pickup_landmark: pickupLandmark.trim() || undefined,
         dropoff_landmark: dropoffLandmark.trim() || undefined,
         description: description || undefined,
@@ -402,7 +534,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   // Lot 5 (C3) : texte sous une adresse enregistree choisie
   const savedHint = (a: SavedAddress) =>
     a.lat != null && a.lng != null
-      ? `🏷 Adresse enregistrée${a.label ? ` « ${a.label} »` : ''} : son point précis sera utilisé.`
+      ? `🏷 Adresse enregistrée${a.label ? ` « ${a.label} »` : ''} : son point précis sera proposé sur la carte.`
       : `🏷 Adresse enregistrée${a.label ? ` « ${a.label} »` : ''} : elle sera située à partir du texte.`;
 
   // Lot 5 (C3) : bouton « Mes adresses » et liste, sous le depart ou l'arrivee
@@ -521,6 +653,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 setPickupAddress(text);
                 setPickupCoords(null);
                 setPickupSaved(null);
+                clearPin('pickup');
               }}
               placeholder="Adresse de chargement"
               placeholderTextColor={COLORS.textSecondary}
@@ -531,6 +664,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 setPickupCity(city);
                 setPickupCoords(null);
                 setPickupSaved(null);
+                clearPin('pickup');
               }}
               placeholder="Ville de chargement"
             />
@@ -549,17 +683,27 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 ? '📍 Votre position actuelle sera utilisée comme adresse de chargement.'
                 : pickupSaved
                   ? savedHint(pickupSaved)
-                  : 'Tapez l\'adresse et choisissez la ville, ou touchez « 🎯 Ma position actuelle ».'}
+                  : 'Tapez l\'adresse et choisissez la ville, ou touchez « 🎯 Ma position actuelle », puis confirmez le point sur la carte.'}
             </Text>
+            {renderPinLine('pickup')}
             {renderSavedToggle('pickup')}
             {/* LIVRAISON (adresse d'arrivee) */}
             <Text style={styles.sectionLabel}>🏁 LIVRAISON</Text>
+            <TouchableOpacity style={styles.gpsButton} onPress={locateDropoff} disabled={isLocatingDropoff}>
+              {isLocatingDropoff ? (
+                <ActivityIndicator color={COLORS.primary} />
+              ) : (
+                <Text style={styles.gpsButtonText}>🎯 Ma position actuelle</Text>
+              )}
+            </TouchableOpacity>
             <TextInput
               style={styles.input}
               value={dropoffAddress}
               onChangeText={(text) => {
                 setDropoffAddress(text);
+                setDropoffCoords(null);
                 setDropoffSaved(null);
+                clearPin('dropoff');
               }}
               placeholder="Adresse de livraison"
               placeholderTextColor={COLORS.textSecondary}
@@ -568,7 +712,9 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
               value={dropoffCity}
               onChange={(city) => {
                 setDropoffCity(city);
+                setDropoffCoords(null);
                 setDropoffSaved(null);
+                clearPin('dropoff');
               }}
               placeholder="Ville de livraison"
             />
@@ -580,7 +726,12 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
               placeholderTextColor={COLORS.textSecondary}
               maxLength={200}
             />
-            {dropoffSaved && <Text style={styles.sourceHint}>{savedHint(dropoffSaved)}</Text>}
+            {dropoffCoords ? (
+              <Text style={styles.sourceHint}>📍 Votre position actuelle sera utilisée comme adresse de livraison.</Text>
+            ) : dropoffSaved ? (
+              <Text style={styles.sourceHint}>{savedHint(dropoffSaved)}</Text>
+            ) : null}
+            {renderPinLine('dropoff')}
             {renderSavedToggle('dropoff')}
           </>
         )}
@@ -744,6 +895,22 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           </>
         )}
       </View>
+      {mapFor && (
+        <PinConfirmModal
+          visible
+          which={mapFor.which}
+          address={(mapFor.which === 'pickup' ? pickupAddress : dropoffAddress).trim()}
+          city={mapFor.which === 'pickup' ? pickupCity : dropoffCity}
+          initial={mapFor.initial}
+          initialDistrict={mapFor.district}
+          wideView={mapFor.wide}
+          notice={mapFor.notice}
+          settings={mapSettings}
+          requeryUsed={mapFor.which === 'pickup' ? pickupRequery : dropoffRequery}
+          onConfirm={onPinConfirmed}
+          onCancel={() => setMapFor(null)}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -929,6 +1096,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 0,
   },
+  // Etape « Cartes et adresses » : etat du point sous chaque adresse
+  pinOk: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#E9F6EC',
+    borderWidth: 1,
+    borderColor: '#9BD3A8',
+    borderRadius: BORDER_RADIUS.md,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
+  },
+  pinOkText: { color: '#1E6B30', fontSize: 14, fontWeight: '600' },
+  pinLink: { color: COLORS.primary, fontSize: 14, textDecorationLine: 'underline' },
+  pinTodo: {
+    backgroundColor: '#FDECEE',
+    borderWidth: 1,
+    borderColor: '#F1A7AF',
+    borderRadius: BORDER_RADIUS.md,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  pinTodoText: { color: '#8A1C27', fontSize: 14 },
+  pinTodoLink: { textDecorationLine: 'underline', fontWeight: '600' },
   logoutButton: {
     paddingVertical: 4,
     paddingHorizontal: 8,
