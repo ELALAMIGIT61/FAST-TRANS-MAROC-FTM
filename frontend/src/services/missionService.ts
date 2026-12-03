@@ -62,6 +62,9 @@ export interface Mission {
   negotiated_price: number | null;
   commission_amount: number | null;
   commission_charged_at: string | null;
+  // Etape « Cartes et adresses » (migration 086) : point confirme par le client sur la carte
+  pickup_pin_confirmed?: boolean;
+  dropoff_pin_confirmed?: boolean;
   payment_method: string;
   status: MissionStatus;
   scheduled_pickup_time: string | null;

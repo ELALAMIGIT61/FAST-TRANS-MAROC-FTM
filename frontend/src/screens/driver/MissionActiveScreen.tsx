@@ -147,21 +147,60 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
     Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${query}`);
   };
 
-  // A1 (migration 072) : avant la commission, Maps ouvre seulement le
-  // quartier ou la ville (la fiche ne contient que « quartier, ville ») ;
-  // apres, le point exact.
+  // Etape « Cartes et adresses » (decision 9.5) : meme regle au chargement et a
+  // la livraison. Le point exact n'est ouvert que s'il a ete confirme par le
+  // client sur la carte ; sinon l'adresse ecrite (un point non confirme peut
+  // etre le centre de la ville). Avant la commission (migration 072), la fiche
+  // ne contient que « quartier, ville ».
+  const pickupPoint =
+    mission.pickup_pin_confirmed && exact?.pickup_lat != null && exact?.pickup_lng != null
+      ? { lat: exact.pickup_lat, lng: exact.pickup_lng }
+      : null;
+  const dropoffPoint =
+    mission.dropoff_pin_confirmed && exact?.dropoff_lat != null && exact?.dropoff_lng != null
+      ? { lat: exact.dropoff_lat, lng: exact.dropoff_lng }
+      : null;
+
   const openPickupInMaps = () => {
-    if (exact?.pickup_lat != null && exact?.pickup_lng != null) openMaps(exact.pickup_lat, exact.pickup_lng);
+    if (pickupPoint) openMaps(pickupPoint.lat, pickupPoint.lng);
     else if (exact?.pickup_address) openMapsAddress(exact.pickup_address, mission.pickup_city);
     else openMapsAddress(mission.pickup_address, '');
   };
 
-  // Destination : adresse ecrite exacte (comme avant, plus fiable quand
-  // l'adresse a ete placee au centre de la ville faute d'etre trouvee).
   const openDropoffInMaps = () => {
-    if (exact?.dropoff_address) openMapsAddress(exact.dropoff_address, mission.dropoff_city);
+    if (dropoffPoint) openMaps(dropoffPoint.lat, dropoffPoint.lng);
+    else if (exact?.dropoff_address) openMapsAddress(exact.dropoff_address, mission.dropoff_city);
     else openMapsAddress(mission.dropoff_address, '');
   };
+
+  // Bouton Maps et mention : point confirme, adresse ecrite, ou (avant la
+  // commission) quartier et ville sans mention, comme auparavant
+  const renderMapsButton = (
+    point: { lat: number; lng: number } | null,
+    exactAddress: string | null | undefined,
+    onPress: () => void
+  ) => (
+    <>
+      <TouchableOpacity style={styles.mapsButton} onPress={onPress}>
+        <Text style={styles.mapsButtonText}>
+          {point
+            ? '🗺 Y aller (point confirmé)'
+            : exactAddress
+              ? '🗺 Ouvrir dans Maps (adresse écrite)'
+              : '🗺 Ouvrir dans Maps'}
+        </Text>
+      </TouchableOpacity>
+      {point ? (
+        <View style={[styles.pinNotice, styles.pinNoticeOk]}>
+          <Text style={styles.pinNoticeOkText}>✅ Point confirmé par le client sur la carte</Text>
+        </View>
+      ) : exactAddress ? (
+        <View style={[styles.pinNotice, styles.pinNoticeWarn]}>
+          <Text style={styles.pinNoticeWarnText}>⚠️ Point non confirmé : vérifiez avec le repère</Text>
+        </View>
+      ) : null}
+    </>
+  );
 
   const handleStart = async () => {
     const result = await startMission(mission.id, mission.driver_id ?? '');
@@ -268,12 +307,7 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
           ) : null}
         </View>
 
-        <TouchableOpacity
-          style={styles.mapsButton}
-          onPress={openPickupInMaps}
-        >
-          <Text style={styles.mapsButtonText}>🗺 Ouvrir dans Maps</Text>
-        </TouchableOpacity>
+        {renderMapsButton(pickupPoint, exact?.pickup_address, openPickupInMaps)}
 
         {voiceChannelOpen && (
           <TouchableOpacity
@@ -322,12 +356,7 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.mapsButton}
-          onPress={openDropoffInMaps}
-        >
-          <Text style={styles.mapsButtonText}>🗺 Ouvrir dans Maps</Text>
-        </TouchableOpacity>
+        {renderMapsButton(dropoffPoint, exact?.dropoff_address, openDropoffInMaps)}
 
         <View style={styles.timerBox}>
           <Text style={styles.timerLabel}>⏱ Durée</Text>
@@ -451,6 +480,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   mapsButtonText: { color: COLORS.primary, fontSize: 15, fontWeight: '600' },
+  pinNotice: { borderRadius: BORDER_RADIUS.md, borderWidth: 1, paddingVertical: 6, paddingHorizontal: SPACING.sm },
+  pinNoticeOk: { backgroundColor: '#EAF7EE', borderColor: '#B7E1C3' },
+  pinNoticeOkText: { color: '#1E7B34', fontSize: 13 },
+  pinNoticeWarn: { backgroundColor: '#FFF6E5', borderColor: '#F5C46B' },
+  pinNoticeWarnText: { color: '#8A5A00', fontSize: 13 },
   primaryButton: {
     backgroundColor: COLORS.primary,
     borderRadius: BORDER_RADIUS.lg,
