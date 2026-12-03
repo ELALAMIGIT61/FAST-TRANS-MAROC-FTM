@@ -48,6 +48,7 @@ import WalletManagementScreen from "../screens/admin/WalletManagementScreen";
 import PendingTransactionsScreen from "../screens/admin/PendingTransactionsScreen";
 import BankReconciliationScreen from "../screens/admin/BankReconciliationScreen";
 import AdminSettingsScreen from "../screens/admin/AdminSettingsScreen";
+import AdminGoogleUsageScreen from "../screens/admin/AdminGoogleUsageScreen";
 import AdminReviewsScreen from "../screens/admin/AdminReviewsScreen";
 import NotificationCenterScreen from "../screens/notifications/NotificationCenterScreen";
 import AccountSuspendedScreen from "../screens/auth/AccountSuspendedScreen";
@@ -106,6 +107,7 @@ export type AdminStackParamList = {
   NotificationCenter: undefined;
   AdminSettings: undefined;
   AdminReviews: undefined;
+  AdminGoogleUsage: undefined;
 };
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
@@ -238,6 +240,8 @@ function AdminNavigator() {
       <AdminStack.Screen name="AdminSettings" component={AdminSettingsScreen as any} />
       {/* A1 F5 : moderation des commentaires des clients */}
       <AdminStack.Screen name="AdminReviews" component={AdminReviewsScreen as any} />
+      {/* Etape « Cartes et adresses » : tableau « Consommation Google » */}
+      <AdminStack.Screen name="AdminGoogleUsage" component={AdminGoogleUsageScreen as any} />
     </AdminStack.Navigator>
   );
 }

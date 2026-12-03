@@ -26,6 +26,8 @@ import {
   type AppSetting,
   type SmsCreditState,
 } from '../../services/settingsService';
+// Etape « Cartes et adresses » : choix de recherche d'adresse par agglomeration (migration 086)
+import { getLookupZones, setZoneLookupMode, type LookupZone } from '../../services/googleUsageService';
 
 type Group = {
   prefix: string;
@@ -46,13 +48,46 @@ type Group = {
 type SingleSetting = { key: string; label: string; unit: string; min: number; max: number };
 type SingleSection = { id: string; title: string; help: string; warning?: string; items: SingleSetting[] };
 
+// Etape « Cartes et adresses » (maquette des reglages v2 validee le 03/12/2026) :
+// « Mode de saisie (0, 1 ou 2) » (migration 078) n'est lu par aucun ecran ni aucune
+// fonction : retire de l'ecran, garde dans la base (decision du 02/12/2026).
+const HIDDEN_KEYS = new Set(['address_entry_mode']);
+
+// Choix « qui cherche l'adresse », dans l'ordre decide (decision 9.1)
+const LOOKUP_LABELS = ['Téléphone seulement (gratuit)', 'Téléphone d’abord, puis Google', 'Google seulement'];
+
 const SINGLE_SECTIONS: SingleSection[] = [
+  {
+    id: 'address_lookup',
+    title: 'Recherche d’adresse',
+    help: 'Qui cherche l’adresse tapée par le client : le téléphone (gratuit) ou Google (payant, compté). Le client confirme toujours le point sur la carte.',
+    items: [
+      { key: 'pin_move_requery_m', label: 'Déplacement de l’épingle avant une nouvelle recherche du quartier', unit: 'm', min: 100, max: 5000 },
+      { key: 'pin_requery_max_per_address', label: 'Nombre maxi de recherches adresses par épingle (1 = une seule, à la confirmation)', unit: '', min: 0, max: 3 },
+      { key: 'pickup_dropoff_min_distance_m', label: 'Distance chargement – livraison sous laquelle le client vérifie', unit: 'm', min: 0, max: 5000 },
+    ],
+  },
+  {
+    id: 'google_calls',
+    title: 'Appels à Google',
+    help: 'Plafonds, protections et alertes des appels payants à Google (service d’adresses et service de trajets). Le détail de la consommation est dans « Consommation Google ».',
+    warning: 'Attention : ce réglage agit sur la dépense Google Maps et sur les recherches d’adresse de tous les clients.',
+    items: [
+      { key: 'google_geocode_daily_cap', label: 'Plafond par jour, service d’adresses', unit: 'appels', min: 0, max: 10000 },
+      { key: 'google_routes_daily_cap', label: 'Plafond par jour, service de trajets', unit: 'appels', min: 0, max: 10000 },
+      { key: 'google_calls_per_user_hour', label: 'Appels au plus par compte et par heure', unit: 'appels', min: 5, max: 500 },
+      { key: 'google_overruns_before_block', label: 'Dépassements en 24 h avant un blocage de 24 h', unit: '', min: 1, max: 10 },
+      { key: 'google_alert_threshold_1', label: 'Premier seuil d’alerte (sous le second)', unit: '%', min: 10, max: 100 },
+      { key: 'google_alert_threshold_2', label: 'Second seuil d’alerte (au-dessus du premier)', unit: '%', min: 10, max: 100 },
+      { key: 'google_cache_days', label: 'Durée du carnet des réponses de Google', unit: 'jours', min: 1, max: 30 },
+      { key: 'google_usage_detail_days', label: 'Conservation du détail des appels par compte', unit: 'jours', min: 30, max: 365 },
+    ],
+  },
   {
     id: 'addresses',
     title: 'Adresses',
-    help: 'Saisie et conservation des adresses des clients. Mode de saisie : 0 = adresse tapée + épingle, 1 = mixte, 2 = suggestions.',
+    help: 'Saisie et conservation des adresses des clients.',
     items: [
-      { key: 'address_entry_mode', label: 'Mode de saisie (0, 1 ou 2)', unit: '', min: 0, max: 2 },
       { key: 'saved_addresses_max', label: 'Adresses enregistrées par client', unit: '', min: 1, max: 20 },
       { key: 'saved_addresses_unused_months', label: 'Effacement d’une adresse inutilisée', unit: 'mois', min: 1, max: 120 },
       { key: 'learned_point_max_distance_m', label: 'Distance max. pour apprendre le point', unit: 'm', min: 10, max: 10000 },
@@ -253,11 +288,14 @@ export default function AdminSettingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [smsCredit, setSmsCredit] = useState<SmsCreditState | null>(null);
+  const [zones, setZones] = useState<LookupZone[]>([]);
+  const [savingMode, setSavingMode] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [result, credit] = await Promise.all([getAppSettings(), getSmsCreditState()]);
+    const [result, credit, zoneList] = await Promise.all([getAppSettings(), getSmsCreditState(), getLookupZones()]);
     setSmsCredit(credit.state ?? null);
+    setZones(zoneList.zones);
     setLoading(false);
     if (result.error) {
       setError(result.error);
@@ -307,6 +345,84 @@ export default function AdminSettingsScreen() {
     setDrafts((d) => ({ ...d, [updated.key]: String(updated.value) }));
     showMessage('Réglage enregistré', `${label} : ${formatValue(updated.value, unit)}.`);
   };
+
+  // Etape « Cartes et adresses » : choix de recherche d'adresse par boutons nommes
+  const countrySetting = settings.find((s) => s.key === 'address_lookup_mode');
+  const countryMode = countrySetting ? Number(countrySetting.value) : 2;
+  const modeLabel = (m: number | null) => (m === null ? 'Comme le reste du Maroc' : LOOKUP_LABELS[m] ?? String(m));
+
+  const chooseCountryMode = async (mode: number) => {
+    if (!countrySetting || mode === countryMode || savingMode) return;
+    const ok = await confirmAction(
+      'Modifier le réglage',
+      `Recherche d’adresse, reste du Maroc : passer de « ${modeLabel(countryMode)} » à « ${modeLabel(mode)} » ?\n\n` +
+        'Le changement s’applique immédiatement.',
+      { confirmLabel: 'Enregistrer', cancelLabel: 'Annuler' }
+    );
+    if (!ok) return;
+    setSavingMode(true);
+    const result = await updateAppSetting('address_lookup_mode', mode);
+    setSavingMode(false);
+    if (result.error || !result.setting) {
+      showMessage('Erreur', result.error ? cleanServerMessage(result.error) : 'Enregistrement impossible.');
+      return;
+    }
+    const updated = result.setting;
+    setSettings((list) => list.map((s) => (s.key === updated.key ? updated : s)));
+    showMessage('Réglage enregistré', `Recherche d’adresse, reste du Maroc : ${modeLabel(mode)}.`);
+  };
+
+  const chooseZoneMode = async (zone: LookupZone, mode: number | null) => {
+    if (mode === zone.lookup_mode || savingMode) return;
+    const from = zone.lookup_mode === null ? `Comme le reste du Maroc (${modeLabel(countryMode)})` : modeLabel(zone.lookup_mode);
+    const to = mode === null ? `Comme le reste du Maroc (${modeLabel(countryMode)})` : modeLabel(mode);
+    const ok = await confirmAction(
+      'Modifier le réglage',
+      `Recherche d’adresse, ${zone.name} : passer de « ${from} » à « ${to} » ?\n\nLe changement s’applique immédiatement.`,
+      { confirmLabel: 'Enregistrer', cancelLabel: 'Annuler' }
+    );
+    if (!ok) return;
+    setSavingMode(true);
+    const result = await setZoneLookupMode(zone.code, mode);
+    setSavingMode(false);
+    if (result.error) {
+      showMessage('Erreur', cleanServerMessage(result.error));
+      return;
+    }
+    setZones((list) => list.map((z) => (z.code === zone.code ? { ...z, lookup_mode: mode } : z)));
+    showMessage('Réglage enregistré', `Recherche d’adresse, ${zone.name} : ${to}.`);
+  };
+
+  const renderChips = (options: (number | null)[], current: number | null, onChoose: (m: number | null) => void) => (
+    <View style={styles.chips}>
+      {options.map((m) => {
+        const on = m === current;
+        return (
+          <TouchableOpacity
+            key={String(m)}
+            style={[styles.chip, on && styles.chipOn]}
+            onPress={() => onChoose(m)}
+            disabled={savingMode}
+          >
+            <Text style={[styles.chipText, on && styles.chipTextOn]}>{on ? '✓ ' : ''}{modeLabel(m)}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderLookupChoices = () => (
+    <View style={styles.lookupBox}>
+      <Text style={styles.lookupLabel}>Reste du Maroc</Text>
+      {renderChips([0, 1, 2], countryMode, (m) => m !== null && chooseCountryMode(m))}
+      {zones.map((z) => (
+        <View key={z.code}>
+          <Text style={styles.lookupLabel}>{z.name}</Text>
+          {renderChips([null, 0, 1, 2], z.lookup_mode, (m) => chooseZoneMode(z, m))}
+        </View>
+      ))}
+    </View>
+  );
 
   const renderRow = (setting: AppSetting, group: Group | null, label: string, fullLabel: string) => {
     const draft = drafts[setting.key] ?? '';
@@ -360,6 +476,8 @@ export default function AdminSettingsScreen() {
     rows.forEach((r) => known.add(r.setting.key));
     return { section, rows };
   });
+  known.add('address_lookup_mode');
+  HIDDEN_KEYS.forEach((k) => known.add(k));
   const others = settings.filter((s) => !known.has(s.key));
 
   return (
@@ -403,6 +521,7 @@ export default function AdminSettingsScreen() {
             <Text style={styles.cardHelp}>{section.help}</Text>
             {section.warning && <Text style={styles.cardWarning}>⚠️ {section.warning}</Text>}
             {section.id === 'sms_credit' && <Text style={styles.cardStatus}>{smsCreditLine(smsCredit)}</Text>}
+            {section.id === 'address_lookup' && renderLookupChoices()}
             {rows.map(({ item, setting }) =>
               renderRow(
                 setting,
@@ -468,7 +587,15 @@ const styles = StyleSheet.create({
     color: '#1A1A2E',
     backgroundColor: '#FFFFFF',
   },
-  unit: { width: 34, fontSize: 13, color: '#6C757D' },
+  unit: { width: 44, fontSize: 13, color: '#6C757D' },
+  // Etape « Cartes et adresses » : boutons nommes du choix de recherche d'adresse
+  lookupBox: { marginBottom: 8 },
+  lookupLabel: { fontSize: 14, fontWeight: '700', color: '#1A1A2E', marginTop: 8, marginBottom: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { borderWidth: 1, borderColor: '#0056B3', borderRadius: 16, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: '#FFFFFF' },
+  chipOn: { backgroundColor: '#0056B3' },
+  chipText: { fontSize: 13, color: '#0056B3' },
+  chipTextOn: { color: '#FFFFFF', fontWeight: '700' },
   saveButton: {
     backgroundColor: '#0056B3',
     borderRadius: 8,

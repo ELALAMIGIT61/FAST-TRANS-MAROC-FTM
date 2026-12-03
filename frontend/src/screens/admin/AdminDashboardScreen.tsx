@@ -15,6 +15,8 @@ import { getAdminStats } from '../../services/adminService';
 import { getReviewsToModerate } from '../../services/reputationService';
 import NotificationBell from '../../components/NotificationBell';
 import { signOutAndUnregisterDevice as handleSignOut } from '../../services/pushSetup';
+// Etape « Cartes et adresses » : tuile « Consommation Google » (maquette v2 du 03/12/2026)
+import { countBlockedAccounts, countUnreadServerAlerts } from '../../services/googleUsageService';
 
 interface AdminStats {
   totalMissions: number | null;
@@ -39,6 +41,8 @@ export default function AdminDashboardScreen() {
   // Tableau de bord en 2 onglets (fiche de travail du 25/11/2026) :
   // « Traitement » (ouvert par defaut) et « Gestion »
   const [tab, setTab] = useState<'traitement' | 'gestion'>('traitement');
+  const [blockedAccounts, setBlockedAccounts] = useState(0);
+  const [serverAlerts, setServerAlerts] = useState(0);
 
   const loadStats = useCallback(async () => {
     const result = await getAdminStats();
@@ -56,6 +60,8 @@ export default function AdminDashboardScreen() {
     useCallback(() => {
       loadStats();
       getReviewsToModerate().then((r) => setReviewsToModerate(r.reviews?.length ?? 0));
+      countBlockedAccounts().then(setBlockedAccounts);
+      countUnreadServerAlerts().then(setServerAlerts);
     }, [loadStats])
   );
 
@@ -81,6 +87,8 @@ export default function AdminDashboardScreen() {
     { route: 'PendingTransactions', icon: '💰', label: 'Demandes financières', count: stats?.pendingTransactions ?? 0 },
     { route: 'BankReconciliation', icon: '🏦', label: 'Rapprochement bancaire', count: stats?.unreconciledTransactions ?? 0 },
     { route: 'AdminReviews', icon: '⭐', label: 'Avis à modérer', count: reviewsToModerate },
+    // Etape « Cartes et adresses » : compte bloque pour les recherches Google (decision a prendre)
+    { route: 'AdminGoogleUsage', icon: '📍', label: 'Comptes bloqués (Google)', count: blockedAccounts },
   ];
   const toTreat = todoItems.reduce((sum, item) => sum + item.count, 0);
   // Onglet « Gestion » : les ecrans de gestion, en grille de 2 colonnes
@@ -89,6 +97,7 @@ export default function AdminDashboardScreen() {
     { route: 'AdminUsers', icon: '👥', label: 'Gestion utilisateurs' },
     { route: 'WalletManagement', icon: '👛', label: 'Portefeuilles des chauffeurs' },
     { route: 'AdminSettings', icon: '⚙️', label: 'Réglages' },
+    { route: 'AdminGoogleUsage', icon: '📍', label: 'Consommation Google' },
   ];
 
   if (loading) {
@@ -198,8 +207,16 @@ export default function AdminDashboardScreen() {
                 style={styles.manageTile}
                 onPress={() => navigation.navigate(item.route)}
               >
+                {item.route === 'AdminGoogleUsage' && blockedAccounts > 0 && (
+                  <Text style={styles.redTag}>{blockedAccounts} bloqué{blockedAccounts > 1 ? 's' : ''}</Text>
+                )}
                 <Text style={styles.manageIcon}>{item.icon}</Text>
                 <Text style={styles.manageLabel}>{item.label}</Text>
+                {item.route === 'AdminGoogleUsage' && serverAlerts > 0 && (
+                  <Text style={styles.alertTag}>
+                    🔔 {serverAlerts} alerte{serverAlerts > 1 ? 's' : ''} du serveur
+                  </Text>
+                )}
               </TouchableOpacity>
             ))}
           </View>
@@ -334,6 +351,30 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   manageIcon: { fontSize: 34, marginBottom: 10 },
+  redTag: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: '#DC3545',
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
+  alertTag: {
+    marginTop: 8,
+    backgroundColor: '#FFF4E0',
+    color: '#7A4A00',
+    fontSize: 12,
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    overflow: 'hidden',
+    textAlign: 'center',
+  },
   manageLabel: { fontSize: 15, fontWeight: '600', color: '#1A1A2E', textAlign: 'center' },
   logoutButton: {
     paddingVertical: 4,

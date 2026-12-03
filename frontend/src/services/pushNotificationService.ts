@@ -425,6 +425,12 @@ export async function handleNotificationTap(
   };
 
   const fn = screenMap[String(notification.data?.screen || '')];
+  // Etape « Cartes et adresses » : les alertes du serveur sur la consommation Google
+  // (seuils, plafond, compte freine ou bloque) ouvrent le tableau « Consommation Google ».
+  if (!fn && notification.type === 'google_maps_alert') {
+    navigate('AdminGoogleUsage');
+    return;
+  }
   if (fn) {
     await fn();
     console.log('[FTM-DEBUG] Push - Navigated from notification', {

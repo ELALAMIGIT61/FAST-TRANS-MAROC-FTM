@@ -18,6 +18,9 @@ export const NOTIF_ICONS: Record<string, string> = {
   parcel_status:      '📦',
   offer_update:       '💰',
   sms_credit_alert:   '📉', // lot 2 (B5) : credit SMS AdaSMS
+  // Etape « Cartes et adresses » (migrations 086 et 087)
+  google_maps_alert:  '📍',
+  google_maps_client_block: '⛔',
 };
 
 // ─── MISSIONS ──────────────────────────────────────────────────────────────────
