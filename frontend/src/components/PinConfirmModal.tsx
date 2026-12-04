@@ -1,12 +1,16 @@
 // /frontend/src/components/PinConfirmModal.tsx
-// FTM, étape « Cartes et adresses » — carte de confirmation de l'épingle (maquette v4 validée le 03/12/2026).
+// FTM, étape « Cartes et adresses » — carte de confirmation de l'épingle
+// (maquette v4 validée le 03/12/2026 ; maquette v5 validée le 04/12/2026).
 //
 // Fenêtre plein écran posée sur « Nouvelle mission » :
 //   - l'épingle reste fixe au centre ; le client fait glisser la carte (aucun appel à Google) ;
-//   - le quartier affiché vient de la recherche de l'adresse ; si l'épingle s'éloigne de plus
+//   - v5 : à chaque arrêt de la carte, le quartier affiché est demandé au téléphone (gratuit) ;
+//   - le quartier enregistré suit le réglage de la ville : si l'épingle s'éloigne de plus
 //     de « pin_move_requery_m » mètres, il est recherché à nouveau, au plus
 //     « Nombre maxi de recherches adresses par épingle » fois pour cette adresse
-//     (1 = une seule fois, au toucher de « Confirmer ce point ») ;
+//     (1 = une seule fois, au toucher de « Confirmer ce point ») ; sans réponse de Google,
+//     celui du téléphone (v5) ;
+//   - v5 : la confirmation renvoie aussi une adresse courte du point (cadre vert) ;
 //   - « ◎ » recentre sur la position du téléphone (gratuit) ;
 //   - messages : point appris, secours, client freiné (orange), client bloqué (rouge).
 // Carte Google standard : pas de Map ID ni de Street View (facturés, décision du 03/12/2026).
@@ -23,9 +27,21 @@ import {
   findDistrict,
   currentPosition,
   formatUntil,
+  phonePlaceAt,
+  placeForConfirmedPin,
+  PhonePlace,
+  PHONE_STEP_M,
 } from '../services/mapsService';
 
-export type PinResult = { point: GeoPoint; district: string | null; requeryUsed: number };
+export type PinResult = {
+  point: GeoPoint;
+  district: string | null;
+  requeryUsed: number;
+  // v5 : adresse complète donnée par Google pour le point (gardée pour une réouverture)
+  formatted: string | null;
+  // v5 : adresse courte du point (« 8 Bd Mohammed Zerktouni, Maârif »), ou null
+  addressShort: string | null;
+};
 
 type Props = {
   visible: boolean;
@@ -34,6 +50,8 @@ type Props = {
   city: string;
   initial: GeoPoint;
   initialDistrict: string | null;
+  // v5 : adresse complète donnée par Google pour le point de départ (null si inconnue)
+  initialFormatted: string | null;
   // la carte s'ouvre de plus loin quand le point est le centre de la ville (secours)
   wideView: boolean;
   notice: MapNotice | null;
@@ -47,12 +65,17 @@ const NEAR = 0.006;
 const WIDE = 0.06;
 
 export default function PinConfirmModal(props: Props) {
-  const { visible, which, address, city, initial, initialDistrict, wideView, settings, onConfirm, onCancel } = props;
+  const { visible, which, address, city, initial, initialDistrict, initialFormatted, wideView, settings, onConfirm, onCancel } = props;
   const mapRef = useRef<MapView>(null);
   const [center, setCenter] = useState<GeoPoint>(initial);
   // point où le quartier affiché a été établi, et ce quartier
   const [searchedAt, setSearchedAt] = useState<GeoPoint>(initial);
   const [district, setDistrict] = useState<string | null>(initialDistrict);
+  const [formatted, setFormatted] = useState<string | null>(initialFormatted);
+  // v5 : réponse du téléphone pour le dernier arrêt de la carte
+  const [phoneAt, setPhoneAt] = useState<GeoPoint | null>(null);
+  const [phonePlace, setPhonePlace] = useState<PhonePlace>({ district: null, street: null });
+  const phoneSeq = useRef(0);
   const [used, setUsed] = useState(props.requeryUsed);
   const [notice, setNotice] = useState<MapNotice | null>(props.notice);
   const [busy, setBusy] = useState(false);
@@ -63,11 +86,24 @@ export default function PinConfirmModal(props: Props) {
     setCenter(initial);
     setSearchedAt(initial);
     setDistrict(initialDistrict);
+    setFormatted(initialFormatted);
+    setPhoneAt(null);
+    setPhonePlace({ district: null, street: null });
     setUsed(props.requeryUsed);
     setNotice(props.notice);
     setBusy(false);
+    askPhone(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
+
+  // v5 : quartier et rue du point par le téléphone (gratuit) ; seule la dernière réponse compte
+  const askPhone = async (c: GeoPoint) => {
+    const seq = ++phoneSeq.current;
+    const place = await phonePlaceAt(c);
+    if (seq !== phoneSeq.current) return;
+    setPhoneAt(c);
+    setPhonePlace(place);
+  };
 
   const max = Math.max(0, Math.floor(settings.pinRequeryMax));
   const moved = distanceM(center, searchedAt) > settings.pinMoveRequeryM;
@@ -77,6 +113,7 @@ export default function PinConfirmModal(props: Props) {
   const onRegionChangeComplete = async (r: Region) => {
     const c = { lat: r.latitude, lng: r.longitude };
     setCenter(c);
+    if (!phoneAt || distanceM(c, phoneAt) >= PHONE_STEP_M) askPhone(c);
     if (busy || max < 2 || used >= max - 1) return;
     if (distanceM(c, searchedAt) <= settings.pinMoveRequeryM) return;
     setBusy(true);
@@ -84,27 +121,35 @@ export default function PinConfirmModal(props: Props) {
     setUsed((u) => u + 1);
     setSearchedAt(c);
     setDistrict(res.district);
+    setFormatted(res.formatted);
     if (res.notice) setNotice(res.notice);
     setBusy(false);
   };
 
   const confirm = async () => {
     if (busy) return;
-    let finalDistrict = district;
-    let finalUsed = used;
-    if (distanceM(center, searchedAt) > settings.pinMoveRequeryM) {
-      if (used < max) {
-        setBusy(true);
-        const res = await findDistrict(center, city);
-        finalUsed = used + 1;
-        finalDistrict = res.district;
-        setBusy(false);
-      } else {
-        // plus de recherche permise : le quartier de départ serait faux, la ville seule sera montrée
-        finalDistrict = null;
-      }
-    }
-    onConfirm({ point: center, district: finalDistrict, requeryUsed: finalUsed });
+    setBusy(true);
+    phoneSeq.current += 1; // une réponse du téléphone encore en route ne compte plus
+    const res = await placeForConfirmedPin({
+      center,
+      city,
+      searchedAt,
+      district,
+      formatted,
+      used,
+      max,
+      moveM: settings.pinMoveRequeryM,
+      phoneAt,
+      phonePlace,
+    });
+    setBusy(false);
+    onConfirm({
+      point: center,
+      district: res.district,
+      requeryUsed: res.used,
+      formatted: res.formatted,
+      addressShort: res.addressShort,
+    });
   };
 
   const recenter = async () => {
@@ -114,13 +159,10 @@ export default function PinConfirmModal(props: Props) {
   };
 
   const label = which === 'pickup' ? '📍 CHARGEMENT' : '🏁 LIVRAISON';
-  const place = moved
-    ? max === 0 || used >= max
-      ? `Quartier non précisé, ${city}`
-      : 'Quartier précisé à la confirmation'
-    : district
-      ? `${district}, ${city}`
-      : city;
+  // v5 : quartier de Google tant que l'épingle reste près du point où il a été trouvé,
+  // sinon celui du téléphone, sinon la ville seule
+  const shownDistrict = (!moved && district) || phonePlace.district;
+  const place = shownDistrict ? `${shownDistrict}, ${city}` : city;
 
   const hint =
     notice?.kind === 'learned'

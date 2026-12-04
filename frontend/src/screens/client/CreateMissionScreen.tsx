@@ -152,7 +152,16 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   const [isLocating, setIsLocating] = useState(false);
   // Etape « Cartes et adresses » : chaque point est confirme sur la carte avant « Suivant ».
   // Un point confirme est efface des que l'adresse, la ville ou la source change.
-  type PinState = { point: GeoPoint; district: string | null };
+  // Carte de confirmation v5 (04/12/2026) : le point garde aussi son adresse courte,
+  // l'adresse complete de Google et le point de reference de l'adresse ecrite (null si
+  // l'adresse ecrite n'a pas ete trouvee) pour la note orange.
+  type PinState = {
+    point: GeoPoint;
+    district: string | null;
+    formatted: string | null;
+    addressShort: string | null;
+    ref: GeoPoint | null;
+  };
   const [mapSettings, setMapSettings] = useState<MapSettings>(DEFAULT_MAP_SETTINGS);
   const [pickupPin, setPickupPin] = useState<PinState | null>(null);
   const [dropoffPin, setDropoffPin] = useState<PinState | null>(null);
@@ -167,6 +176,8 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     which: 'pickup' | 'dropoff';
     initial: GeoPoint;
     district: string | null;
+    formatted: string | null;
+    ref: GeoPoint | null;
     wide: boolean;
     notice: MapNotice | null;
   } | null>(null);
@@ -313,7 +324,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     }
     const pin = isPickup ? pickupPin : dropoffPin;
     if (pin) {
-      setMapFor({ which, initial: pin.point, district: pin.district, wide: false, notice: null });
+      setMapFor({ which, initial: pin.point, district: pin.district, formatted: pin.formatted, ref: pin.ref, wide: false, notice: null });
       return;
     }
     const coords = isPickup ? pickupCoords : dropoffCoords;
@@ -324,12 +335,28 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
       if (known) {
         // quartier par le telephone (gratuit), comme avant
         const district = (await ensureGeocodingPermission()) ? await districtAt(known) : null;
-        setMapFor({ which, initial: known, district, wide: false, notice: coords ? null : { kind: 'learned' } });
+        setMapFor({
+          which,
+          initial: known,
+          district,
+          formatted: null,
+          ref: known,
+          wide: false,
+          notice: coords ? null : { kind: 'learned' },
+        });
         return;
       }
       const res = await findAddress(address, city);
       if (res.point) {
-        setMapFor({ which, initial: res.point, district: res.district, wide: false, notice: res.notice });
+        setMapFor({
+          which,
+          initial: res.point,
+          district: res.district,
+          formatted: res.formatted,
+          ref: res.point,
+          wide: false,
+          notice: res.notice,
+        });
         return;
       }
       const center = findCity(city);
@@ -341,6 +368,9 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         which,
         initial: { lat: center.lat, lng: center.lng },
         district: null,
+        formatted: null,
+        // adresse ecrite non trouvee : pas de point de reference (note orange, decision Q1)
+        ref: null,
         wide: true,
         notice: res.notice ?? { kind: 'secours' },
       });
@@ -351,14 +381,57 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
 
   const onPinConfirmed = (r: PinResult) => {
     if (!mapFor) return;
+    const pin: PinState = {
+      point: r.point,
+      district: r.district,
+      formatted: r.formatted,
+      addressShort: r.addressShort,
+      ref: mapFor.ref,
+    };
     if (mapFor.which === 'pickup') {
-      setPickupPin({ point: r.point, district: r.district });
+      setPickupPin(pin);
       setPickupRequery(r.requeryUsed);
     } else {
-      setDropoffPin({ point: r.point, district: r.district });
+      setDropoffPin(pin);
       setDropoffRequery(r.requeryUsed);
     }
     setMapFor(null);
+  };
+
+  // Maquette v5 (vue 9) : note orange si le point est loin de l'adresse ecrite (plus de
+  // « pin_move_requery_m » metres) ou si l'adresse ecrite n'a pas ete trouvee (decision Q1)
+  const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const needsAddressNote = (which: 'pickup' | 'dropoff'): boolean => {
+    const pin = which === 'pickup' ? pickupPin : dropoffPin;
+    const written = which === 'pickup' ? pickupAddress : dropoffAddress;
+    if (!pin || !pin.addressShort || sameText(written, pin.addressShort)) return false;
+    return !pin.ref || distanceM(pin.point, pin.ref) > mapSettings.pinMoveRequeryM;
+  };
+
+  // Maquette v5 (vues 10 et 11) : l'adresse du point remplace l'adresse ecrite, apres
+  // confirmation ; le point reste confirme (pas d'effacement, contrairement a une saisie)
+  const replaceAddress = async (which: 'pickup' | 'dropoff') => {
+    const pin = which === 'pickup' ? pickupPin : dropoffPin;
+    const written = (which === 'pickup' ? pickupAddress : dropoffAddress).trim();
+    if (!pin || !pin.addressShort) return;
+    const ok = await confirmAction(
+      "Remplacer l'adresse écrite ?",
+      `Remplacer « ${written} » par « ${pin.addressShort} » ?`,
+      { confirmLabel: 'Confirmer', cancelLabel: 'Annuler' }
+    );
+    if (!ok) return;
+    const updated: PinState = { ...pin, ref: pin.point };
+    if (which === 'pickup') {
+      setPickupAddress(pin.addressShort);
+      setPickupCoords(null);
+      setPickupSaved(null);
+      setPickupPin(updated);
+    } else {
+      setDropoffAddress(pin.addressShort);
+      setDropoffCoords(null);
+      setDropoffSaved(null);
+      setDropoffPin(updated);
+    }
   };
 
   // « ✅ Point confirmé » ou « Point à confirmer sur la carte » sous chaque adresse
@@ -366,12 +439,24 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     const pin = which === 'pickup' ? pickupPin : dropoffPin;
     if (pin) {
       return (
-        <View style={styles.pinOk}>
-          <Text style={styles.pinOkText}>✅ Point confirmé</Text>
-          <TouchableOpacity onPress={() => openMap(which)} disabled={isSearching !== null}>
-            <Text style={styles.pinLink}>Modifier le point</Text>
-          </TouchableOpacity>
-        </View>
+        <>
+          <View style={styles.pinOk}>
+            <Text style={[styles.pinOkText, styles.pinOkGrow]} numberOfLines={2}>
+              {pin.addressShort ? `✅ Point confirmé : ${pin.addressShort}` : '✅ Point confirmé'}
+            </Text>
+            <TouchableOpacity onPress={() => openMap(which)} disabled={isSearching !== null}>
+              <Text style={styles.pinLink}>Modifier le point</Text>
+            </TouchableOpacity>
+          </View>
+          {needsAddressNote(which) && (
+            <View style={styles.pinWarn}>
+              <Text style={styles.pinWarnText}>⚠️ Votre adresse écrite ne correspond pas au point.</Text>
+              <TouchableOpacity style={styles.pinWarnButton} onPress={() => replaceAddress(which)}>
+                <Text style={styles.pinWarnButtonText}>L'adresse du point remplace l'adresse écrite</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </>
       );
     }
     return (
@@ -903,6 +988,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           city={mapFor.which === 'pickup' ? pickupCity : dropoffCity}
           initial={mapFor.initial}
           initialDistrict={mapFor.district}
+          initialFormatted={mapFor.formatted}
           wideView={mapFor.wide}
           notice={mapFor.notice}
           settings={mapSettings}
@@ -1110,6 +1196,29 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   pinOkText: { color: '#1E6B30', fontSize: 14, fontWeight: '600' },
+  pinOkGrow: { flex: 1, marginRight: SPACING.sm },
+  pinWarn: {
+    backgroundColor: '#FFF4E0',
+    borderWidth: 1,
+    borderColor: '#F39C12',
+    borderRadius: BORDER_RADIUS.md,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
+  },
+  pinWarnText: { color: '#7A4A00', fontSize: 14 },
+  pinWarnButton: {
+    marginTop: SPACING.sm,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#F39C12',
+    borderRadius: BORDER_RADIUS.md,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.sm,
+  },
+  pinWarnButtonText: { color: '#7A4A00', fontSize: 14, fontWeight: '700', textAlign: 'center' },
   pinLink: { color: COLORS.primary, fontSize: 14, textDecorationLine: 'underline' },
   pinTodo: {
     backgroundColor: '#FDECEE',

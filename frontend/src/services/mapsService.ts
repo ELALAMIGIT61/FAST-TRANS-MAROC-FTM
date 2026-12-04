@@ -9,6 +9,9 @@
 //   - les refus du serveur (freiné, bloqué, plafond, Google indisponible) sont traduits pour
 //     l'écran ; la mission reste toujours possible (épingle placée à la main).
 // Les trois réglages de la carte viennent de client_map_settings (migration 088).
+// Carte de confirmation v5 (04/12/2026) : quartier et rue par le téléphone pendant le
+// déplacement de l'épingle (gratuit) ; adresse courte du point à partir de l'adresse
+// complète renvoyée par Google (formatted_address).
 
 import * as Location from 'expo-location';
 import { supabase } from '../lib/supabaseClient';
@@ -40,6 +43,8 @@ export type MapNotice =
 export type AddressResult = {
   point: GeoPoint | null;
   district: string | null;
+  // adresse complète donnée par Google pour ce point (null si le téléphone a répondu)
+  formatted: string | null;
   source: 'phone' | 'google' | 'cache' | null;
   notice: MapNotice | null;
 };
@@ -115,18 +120,68 @@ async function phoneFindAddress(address: string, city: string): Promise<GeoPoint
   return withTimeout(lookup, PHONE_TIMEOUT_MS, null);
 }
 
-async function phoneDistrictAt(point: GeoPoint): Promise<string | null> {
-  if (!(await phonePermission())) return null;
-  const lookup = (async () => {
+export type PhonePlace = { district: string | null; street: string | null };
+const NO_PLACE: PhonePlace = { district: null, street: null };
+
+/** Quartier et rue d'un point, par le téléphone (gratuit, aucun appel à Google). */
+export async function phonePlaceAt(point: GeoPoint): Promise<PhonePlace> {
+  if (!(await phonePermission())) return NO_PLACE;
+  const lookup = (async (): Promise<PhonePlace> => {
     try {
       const results = await Location.reverseGeocodeAsync({ latitude: point.lat, longitude: point.lng });
-      const district = results?.[0]?.district?.trim();
-      return district ? district : null;
+      const r = results?.[0];
+      if (!r) return NO_PLACE;
+      const district = r.district?.trim() || null;
+      const road = r.street?.trim() || null;
+      const nb = r.streetNumber?.trim() || '';
+      const street = road ? (nb ? `${nb} ${road}` : road) : null;
+      return { district, street };
     } catch {
-      return null;
+      return NO_PLACE;
     }
   })();
-  return withTimeout(lookup, PHONE_TIMEOUT_MS, null);
+  return withTimeout(lookup, PHONE_TIMEOUT_MS, NO_PLACE);
+}
+
+async function phoneDistrictAt(point: GeoPoint): Promise<string | null> {
+  return (await phonePlaceAt(point)).district;
+}
+
+// ---------- Adresse courte du point (cadre vert et remplacement de l'adresse écrite)
+
+const fold = (v: string) =>
+  v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
+const COUNTRY = new Set(['maroc', 'morocco', 'المغرب']);
+const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\s*/i;
+const NO_NAME = /^(route sans nom|rue sans nom|unnamed road)$/i;
+const ADMIN = /^(prefecture|province|region|wilaya|commune)\b/;
+
+/**
+ * « 8 Bd Mohammed Zerktouni, Casablanca 20250, Maroc » + « Maârif » → « 8 Bd Mohammed Zerktouni, Maârif ».
+ * Retire le pays, le code postal, la ville et les codes plus ; ajoute le quartier s'il manque.
+ * Sans rue utilisable, renvoie null.
+ */
+export function shortAddress(formatted: string | null | undefined, city: string, district: string | null): string | null {
+  if (!formatted) return null;
+  const cityF = fold(city);
+  const parts: string[] = [];
+  for (const raw of formatted.split(',')) {
+    const part = raw.trim().replace(PLUS_CODE, '').replace(/\b\d{5}\b/g, '').replace(/\s{2,}/g, ' ').trim();
+    if (!part || NO_NAME.test(part)) continue;
+    const f = fold(part);
+    if (!f || COUNTRY.has(f) || f === cityF) continue;
+    // « Casablanca-Settat », « Préfecture de Casablanca »… : partie administrative
+    if ((cityF && f.startsWith(cityF + ' ')) || ADMIN.test(f)) continue;
+    parts.push(part);
+  }
+  if (parts.length === 0) return null;
+  const d = district ? fold(district) : '';
+  // pas de rue : seulement le quartier
+  if (d && fold(parts[0]) === d) return null;
+  const at = d ? parts.findIndex((x) => fold(x) === d) : -1;
+  if (at > 0 && at <= 2) return parts.slice(0, at + 1).join(', ');
+  if (district) return `${parts[0]}, ${district}`;
+  return parts.slice(0, 2).join(', ');
 }
 
 function recordPhoneLookup(): void {
@@ -179,50 +234,108 @@ export async function findAddress(address: string, city: string): Promise<Addres
       recordPhoneLookup();
       const district = await phoneDistrictAt(point);
       console.log('[FTM-DEBUG] Maps - Address found by phone', { city, mode });
-      return { point, district, source: 'phone', notice: null };
+      return { point, district, formatted: null, source: 'phone', notice: null };
     }
-    if (mode === 0) return { point: null, district: null, source: null, notice: { kind: 'secours' } };
+    if (mode === 0) return { point: null, district: null, formatted: null, source: null, notice: { kind: 'secours' } };
   }
   const answer = await callProxy({ action: 'geocode_address', address, city });
   const notice = noticeFromRefusal(answer);
   if (notice) {
     console.log('[FTM-DEBUG] Maps - Address not found by Google', { city, reason: answer.reason });
-    return { point: null, district: null, source: null, notice };
+    return { point: null, district: null, formatted: null, source: null, notice };
   }
   const lat = answer.lat;
   const lng = answer.lng;
   const center = findCity(city);
   if (typeof lat !== 'number' || typeof lng !== 'number' ||
       (center && distanceKm(center, { lat, lng }) > MAX_KM_FROM_CITY)) {
-    return { point: null, district: null, source: null, notice: { kind: 'secours' } };
+    return { point: null, district: null, formatted: null, source: null, notice: { kind: 'secours' } };
   }
   console.log('[FTM-DEBUG] Maps - Address found by Google', { city, source: answer.source });
   return {
     point: { lat, lng },
     district: typeof answer.district === 'string' ? answer.district : null,
+    formatted: typeof answer.formatted_address === 'string' ? answer.formatted_address : null,
     source: answer.source === 'cache' ? 'cache' : 'google',
     notice: null,
   };
 }
 
 /** Quartier d'un point (après déplacement de l'épingle), selon le choix réglé pour la ville. */
-export async function findDistrict(point: GeoPoint, city: string): Promise<{ district: string | null; notice: MapNotice | null }> {
+export type DistrictResult = { district: string | null; formatted: string | null; notice: MapNotice | null };
+
+export async function findDistrict(point: GeoPoint, city: string): Promise<DistrictResult> {
   const mode = await lookupModeForCity(city);
   if (mode === 0 || mode === 1) {
     const district = await phoneDistrictAt(point);
     if (district) {
       recordPhoneLookup();
-      return { district, notice: null };
+      return { district, formatted: null, notice: null };
     }
-    if (mode === 0) return { district: null, notice: null };
+    if (mode === 0) return { district: null, formatted: null, notice: null };
   }
   const answer = await callProxy({ action: 'geocode_location', lat: point.lat, lng: point.lng });
   if (!answer.ok) {
     const notice = noticeFromRefusal(answer);
     // le secours neutre n'est pas montré pour un simple quartier introuvable
-    return { district: null, notice: notice && notice.kind !== 'secours' ? notice : null };
+    return { district: null, formatted: null, notice: notice && notice.kind !== 'secours' ? notice : null };
   }
-  return { district: typeof answer.district === 'string' ? answer.district : null, notice: null };
+  return {
+    district: typeof answer.district === 'string' ? answer.district : null,
+    formatted: typeof answer.formatted_address === 'string' ? answer.formatted_address : null,
+    notice: null,
+  };
+}
+
+/** État de la carte de confirmation au toucher de « Confirmer ce point » (maquette v5). */
+export type ConfirmState = {
+  center: GeoPoint;
+  city: string;
+  // point où le quartier et l'adresse de Google ont été établis, et leurs valeurs
+  searchedAt: GeoPoint;
+  district: string | null;
+  formatted: string | null;
+  used: number;
+  max: number;
+  moveM: number;
+  // dernière réponse du téléphone pendant le déplacement
+  phoneAt: GeoPoint | null;
+  phonePlace: PhonePlace;
+};
+export type ConfirmedPlace = { district: string | null; formatted: string | null; used: number; addressShort: string | null };
+
+export const PHONE_STEP_M = 50;
+
+/**
+ * Quartier enregistré et adresse courte du point confirmé :
+ *   - au-delà de « moveM » mètres, nouvelle recherche selon le réglage de la ville
+ *     (si le nombre maxi n'est pas atteint ; sinon ni quartier ni adresse de Google) ;
+ *   - sans quartier ou sans adresse de Google, ceux du téléphone (décision du 04/12/2026).
+ */
+export async function placeForConfirmedPin(st: ConfirmState): Promise<ConfirmedPlace> {
+  let district = st.district;
+  let formatted = st.formatted;
+  let used = st.used;
+  if (distanceM(st.center, st.searchedAt) > st.moveM) {
+    if (used < st.max) {
+      const res = await findDistrict(st.center, st.city);
+      used += 1;
+      district = res.district;
+      formatted = res.formatted;
+    } else {
+      district = null;
+      formatted = null;
+    }
+  }
+  let phone = st.phonePlace;
+  if (!district || !formatted) {
+    if (!st.phoneAt || distanceM(st.center, st.phoneAt) >= PHONE_STEP_M) phone = await phonePlaceAt(st.center);
+    if (!district) district = phone.district;
+  }
+  const addressShort =
+    shortAddress(formatted, st.city, district) ??
+    (phone.street ? (district ? `${phone.street}, ${district}` : phone.street) : null);
+  return { district, formatted, used, addressShort };
 }
 
 /**
