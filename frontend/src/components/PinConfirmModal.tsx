@@ -195,7 +195,7 @@ export default function PinConfirmModal(props: Props) {
         <View style={styles.banner}>
           <Text style={styles.bannerLabel}>{label} — placez l'épingle sur le lieu exact</Text>
           <Text style={styles.bannerAddress} numberOfLines={2}>
-            {address}, {city}
+            {address ? `${address}, ${city}` : `${city} (adresse non écrite)`}
           </Text>
         </View>
 
