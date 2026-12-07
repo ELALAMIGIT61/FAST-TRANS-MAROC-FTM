@@ -70,8 +70,9 @@ export async function notifyMissionStarted(
   return insertNotification(
     clientProfileId,
     'mission_started',
-    '🚛 Chargement en cours',
-    `Votre mission ${mission.mission_number} a démarré. Trajet en cours vers ${mission.dropoff_city}.`,
+    // Ecran de mission du chauffeur v1 : meme texte que le serveur (migration 089)
+    '🚛 Chargement terminé',
+    `Mission ${mission.mission_number} démarrée. Votre marchandise est en route vers ${mission.dropoff_city}.`,
     { mission_id: mission.id, screen: 'MissionTrackingScreen' }
   );
 }

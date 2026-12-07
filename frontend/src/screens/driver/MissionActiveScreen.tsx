@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Linking,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
@@ -42,6 +43,14 @@ function formatDuration(seconds: number): string {
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+// Ecran de mission du chauffeur v1 : « Chargement terminé à 14:52 »
+function formatClock(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 
@@ -175,20 +184,17 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
 
   // Bouton Maps et mention : point confirme, adresse ecrite, ou (avant la
   // commission) quartier et ville sans mention, comme auparavant
+  // Ecran de mission du chauffeur v1 (maquette du 07/12/2026) : deux boutons
+  // « 🗺 Point chargement » et « 🗺 Point livraison », visibles des l'acceptation
   const renderMapsButton = (
     point: { lat: number; lng: number } | null,
     exactAddress: string | null | undefined,
-    onPress: () => void
+    onPress: () => void,
+    label: string
   ) => (
     <>
       <TouchableOpacity style={styles.mapsButton} onPress={onPress}>
-        <Text style={styles.mapsButtonText}>
-          {point
-            ? '🗺 Y aller (point confirmé)'
-            : exactAddress
-              ? '🗺 Ouvrir dans Maps (adresse écrite)'
-              : '🗺 Ouvrir dans Maps'}
-        </Text>
+        <Text style={styles.mapsButtonText}>{label}</Text>
       </TouchableOpacity>
       {point ? (
         <View style={[styles.pinNotice, styles.pinNoticeOk]}>
@@ -203,6 +209,10 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
   );
 
   const handleStart = async () => {
+    // Ecran de mission du chauffeur v1 : confirmation, comme « Mission terminée »
+    // (le demarrage enregistre l'heure de fin du chargement et previent le client)
+    const confirmed = await confirmAction('Démarrer la mission', 'Le chargement est-il terminé ?');
+    if (!confirmed) return;
     const result = await startMission(mission.id, mission.driver_id ?? '');
     if (result.error) {
       // A1 (migration 074) : demarrage refuse tant que la commission n'est pas prelevee
@@ -273,107 +283,138 @@ export default function MissionActiveScreen({ route, navigation }: Props) {
     }
   };
 
+  // Ecran de mission du chauffeur v1 : point de livraison visible des
+  // l'acceptation (avant la commission : quartier et ville, migration 072)
+  const renderDropoffCard = () => (
+    <>
+      <View style={styles.addressCard}>
+        <Text style={styles.addressLabel}>🏁 Point de livraison</Text>
+        {exact?.dropoff_address ? (
+          <>
+            <Text style={styles.addressText}>{exact.dropoff_address}</Text>
+            <Text style={styles.cityText}>{mission.dropoff_city}</Text>
+            {!!exact.dropoff_landmark && <Text style={styles.cityText}>🧭 Repère : {exact.dropoff_landmark}</Text>}
+          </>
+        ) : (
+          <>
+            <Text style={styles.addressText}>{mission.dropoff_address}</Text>
+            {mission.status === 'accepted' && (
+              <Text style={styles.hintText}>{exactAddressHint(mission.scheduled_pickup_time)}</Text>
+            )}
+          </>
+        )}
+      </View>
+      {renderMapsButton(dropoffPoint, exact?.dropoff_address, openDropoffInMaps, '🗺 Point livraison')}
+    </>
+  );
+
   if (mission.status === 'accepted') {
     return (
-      <View style={styles.container}>
+      <View style={styles.screen}>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text style={styles.phaseTitle}>🚗 En route vers le client</Text>
+
+          <View style={styles.addressCard}>
+            <Text style={styles.addressLabel}>📍 Point de chargement</Text>
+            {exact?.pickup_address ? (
+              <>
+                <Text style={styles.addressText}>{exact.pickup_address}</Text>
+                <Text style={styles.cityText}>{mission.pickup_city}</Text>
+                {/* Lot 5 (C1) : repere, visible en meme temps que l'adresse exacte */}
+                {!!exact.pickup_landmark && <Text style={styles.cityText}>🧭 Repère : {exact.pickup_landmark}</Text>}
+              </>
+            ) : (
+              <>
+                <Text style={styles.addressText}>{mission.pickup_address}</Text>
+                <Text style={styles.hintText}>{exactAddressHint(mission.scheduled_pickup_time)}</Text>
+              </>
+            )}
+            {/* A1 F6 : poids et volume du chargement */}
+            <Text style={styles.cityText}>
+              ⚖️ {formatCargo(mission.cargo_weight_kg, mission.cargo_volume_m3) ?? 'Poids et volume non indiqués'}
+            </Text>
+            {/* A1 (R-DESC, migration 077) : description apres le prelevement de la commission */}
+            {exact?.description ? (
+              <Text style={styles.cityText}>📝 {exact.description}</Text>
+            ) : mission.has_description ? (
+              <Text style={styles.hintText}>{descriptionHint(mission.scheduled_pickup_time)}</Text>
+            ) : null}
+          </View>
+
+          {renderMapsButton(pickupPoint, exact?.pickup_address, openPickupInMaps, '🗺 Point chargement')}
+
+          {renderDropoffCard()}
+
+          {voiceChannelOpen && (
+            <TouchableOpacity
+              style={styles.mapsButton}
+              onPress={() => navigation.navigate('VoiceChat', { mission: mission as unknown as Record<string, unknown> })}
+            >
+              <Text style={styles.mapsButtonText}>🎤 Messages vocaux</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.primaryButton} onPress={handleStart}>
+            <Text style={styles.primaryButtonText}>📦 Chargement terminé — Démarrer la mission</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.cancelButton}
+            onPress={handleCancelByDriver}
+            disabled={isCancelling}
+          >
+            <Text style={styles.cancelButtonText}>
+              {isCancelling ? 'Vérification...' : 'Annuler la mission'}
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
         {/* A1 : bouton « Retour » (constat du 30/10/2026) */}
         <BackButton style={styles.backButton} />
-        <Text style={styles.phaseTitle}>🚗 En route vers le client</Text>
-
-        <View style={styles.addressCard}>
-          <Text style={styles.addressLabel}>📍 Point de chargement</Text>
-          {exact?.pickup_address ? (
-            <>
-              <Text style={styles.addressText}>{exact.pickup_address}</Text>
-              <Text style={styles.cityText}>{mission.pickup_city}</Text>
-              {/* Lot 5 (C1) : repere, visible en meme temps que l'adresse exacte */}
-              {!!exact.pickup_landmark && <Text style={styles.cityText}>🧭 Repère : {exact.pickup_landmark}</Text>}
-            </>
-          ) : (
-            <>
-              <Text style={styles.addressText}>{mission.pickup_address}</Text>
-              <Text style={styles.hintText}>{exactAddressHint(mission.scheduled_pickup_time)}</Text>
-            </>
-          )}
-          {/* A1 F6 : poids et volume du chargement */}
-          <Text style={styles.cityText}>
-            ⚖️ {formatCargo(mission.cargo_weight_kg, mission.cargo_volume_m3) ?? 'Poids et volume non indiqués'}
-          </Text>
-          {/* A1 (R-DESC, migration 077) : description apres le prelevement de la commission */}
-          {exact?.description ? (
-            <Text style={styles.cityText}>📝 {exact.description}</Text>
-          ) : mission.has_description ? (
-            <Text style={styles.hintText}>{descriptionHint(mission.scheduled_pickup_time)}</Text>
-          ) : null}
-        </View>
-
-        {renderMapsButton(pickupPoint, exact?.pickup_address, openPickupInMaps)}
-
-        {voiceChannelOpen && (
-          <TouchableOpacity
-            style={styles.mapsButton}
-            onPress={() => navigation.navigate('VoiceChat', { mission: mission as unknown as Record<string, unknown> })}
-          >
-            <Text style={styles.mapsButtonText}>🎤 Messages vocaux</Text>
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity style={styles.primaryButton} onPress={handleStart}>
-          <Text style={styles.primaryButtonText}>J'arrive — Démarrer la mission</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.cancelButton}
-          onPress={handleCancelByDriver}
-          disabled={isCancelling}
-        >
-          <Text style={styles.cancelButtonText}>
-            {isCancelling ? 'Vérification...' : 'Annuler la mission'}
-          </Text>
-        </TouchableOpacity>
       </View>
     );
   }
 
   if (mission.status === 'in_progress') {
+    const loadedAt = formatClock(mission.actual_pickup_time);
     return (
-      <View style={styles.container}>
-        <BackButton style={styles.backButton} />
-        <Text style={styles.phaseTitle}>🚚 Mission en cours</Text>
-        <Text style={styles.missionNumber}>N° {mission.mission_number}</Text>
+      <View style={styles.screen}>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text style={styles.phaseTitle}>🚚 Mission en cours</Text>
+          <Text style={styles.missionNumber}>N° {mission.mission_number}</Text>
 
-        <View style={styles.addressCard}>
-          <Text style={styles.addressLabel}>🏁 Livraison</Text>
-          {exact?.dropoff_address ? (
-            <>
-              <Text style={styles.addressText}>{exact.dropoff_address}</Text>
-              <Text style={styles.cityText}>{mission.dropoff_city}</Text>
-              {!!exact.dropoff_landmark && <Text style={styles.cityText}>🧭 Repère : {exact.dropoff_landmark}</Text>}
-            </>
-          ) : (
-            <Text style={styles.addressText}>{mission.dropoff_address}</Text>
-          )}
-          <Text style={styles.cityText}>
-            ⚖️ {formatCargo(mission.cargo_weight_kg, mission.cargo_volume_m3) ?? 'Poids et volume non indiqués'}
-          </Text>
-        </View>
-
-        {renderMapsButton(dropoffPoint, exact?.dropoff_address, openDropoffInMaps)}
-
-        <View style={styles.timerBox}>
-          <Text style={styles.timerLabel}>⏱ Durée</Text>
-          <Text style={styles.timerValue}>{formatDuration(elapsedSeconds)}</Text>
-        </View>
-
-        {voiceChannelOpen && (
-          <TouchableOpacity
-            style={styles.mapsButton}
-            onPress={() => navigation.navigate('VoiceChat', { mission: mission as unknown as Record<string, unknown> })}
-          >
-            <Text style={styles.mapsButtonText}>🎤 Messages vocaux</Text>
+          {/* Ecran de mission du chauffeur v1 (vue 3) : chargement garde, en vert */}
+          <View style={[styles.addressCard, styles.addressCardDone]}>
+            <Text style={[styles.addressLabel, styles.addressLabelDone]}>
+              {loadedAt ? `📍 Chargement terminé à ${loadedAt}` : '📍 Chargement terminé'}
+            </Text>
+            <Text style={styles.addressText}>{exact?.pickup_address ?? mission.pickup_address}</Text>
+            <Text style={styles.cityText}>{mission.pickup_city}</Text>
+            <Text style={styles.cityText}>
+              ⚖️ {formatCargo(mission.cargo_weight_kg, mission.cargo_volume_m3) ?? 'Poids et volume non indiqués'}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.mapsButton} onPress={openPickupInMaps}>
+            <Text style={styles.mapsButtonText}>🗺 Point chargement</Text>
           </TouchableOpacity>
-        )}
-        <TouchableOpacity style={styles.successButton} onPress={handleComplete}>
-          <Text style={styles.successButtonText}>Mission terminée ✓</Text>
-        </TouchableOpacity>
+
+          {renderDropoffCard()}
+
+          <View style={styles.timerBox}>
+            <Text style={styles.timerLabel}>⏱ Durée du trajet</Text>
+            <Text style={styles.timerValue}>{formatDuration(elapsedSeconds)}</Text>
+          </View>
+
+          {voiceChannelOpen && (
+            <TouchableOpacity
+              style={styles.mapsButton}
+              onPress={() => navigation.navigate('VoiceChat', { mission: mission as unknown as Record<string, unknown> })}
+            >
+              <Text style={styles.mapsButtonText}>🎤 Messages vocaux</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.successButton} onPress={handleComplete}>
+            <Text style={styles.successButtonText}>Mission terminée ✓</Text>
+          </TouchableOpacity>
+        </ScrollView>
+        <BackButton style={styles.backButton} />
       </View>
     );
   }
@@ -459,6 +500,17 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   backButton: { position: 'absolute', top: SPACING.sm, left: SPACING.sm },
+  // Ecran de mission du chauffeur v1 : deux points visibles, l'ecran defile
+  screen: { flex: 1, backgroundColor: COLORS.background },
+  scrollContent: {
+    flexGrow: 1,
+    padding: SPACING.lg,
+    paddingTop: SPACING.xl * 2,
+    justifyContent: 'center',
+    gap: SPACING.md,
+  },
+  addressCardDone: { backgroundColor: '#EAF7EE', borderWidth: 1, borderColor: '#B7E1C3' },
+  addressLabelDone: { color: '#1E7B34' },
   phaseTitle: { fontSize: 24, fontWeight: '700', color: COLORS.text, textAlign: 'center' },
   missionNumber: { fontSize: 14, color: COLORS.textSecondary, textAlign: 'center' },
   addressCard: {
