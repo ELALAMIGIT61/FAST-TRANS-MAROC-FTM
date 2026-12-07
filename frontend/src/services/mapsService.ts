@@ -89,16 +89,40 @@ const withTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
 
 // ---------- Téléphone (gratuit)
 
-async function phonePermission(): Promise<boolean> {
+// Une seule demande d'autorisation à la fois : des demandes simultanées (ouverture de la
+// carte et premier arrêt) étaient refusées par Android sans afficher la fenêtre (essai du
+// 04/12/2026 avec le réglage « Toujours demander »). Les appels suivants attendent la réponse.
+let permissionAsk: Promise<boolean> | null = null;
+
+async function askPermission(): Promise<boolean> {
   try {
     const current = await Location.getForegroundPermissionsAsync();
     if (current.granted) return true;
-    if (!current.canAskAgain) return false;
+    // Pas de raccourci sur « canAskAgain » : avec le réglage Android « Toujours demander »,
+    // il peut valoir false alors que la fenêtre peut s'afficher (essai du 04/12/2026).
+    // Si le refus est définitif, Android répond aussitôt sans fenêtre.
     const res = await Location.requestForegroundPermissionsAsync();
     return res.granted;
   } catch {
     return false;
   }
+}
+
+async function phonePermission(): Promise<boolean> {
+  if (!permissionAsk) {
+    permissionAsk = askPermission().finally(() => {
+      permissionAsk = null;
+    });
+  }
+  return permissionAsk;
+}
+
+/**
+ * Demande l'autorisation de position avant l'ouverture de la carte (au toucher de
+ * « Confirmer le point »). Un refus n'empêche rien : la carte s'ouvre sans nom de quartier.
+ */
+export async function ensureLocationPermission(): Promise<boolean> {
+  return phonePermission();
 }
 
 async function phoneFindAddress(address: string, city: string): Promise<GeoPoint | null> {

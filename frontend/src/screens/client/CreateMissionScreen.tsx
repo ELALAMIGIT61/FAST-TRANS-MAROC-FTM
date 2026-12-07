@@ -38,6 +38,7 @@ import {
   findAddress,
   distanceM,
   prepareRoadDistance,
+  ensureLocationPermission,
 } from '../../services/mapsService';
 import { getCommissionAmounts, DEFAULT_COMMISSION_AMOUNTS, cleanServerMessage } from '../../services/settingsService';
 import { SavedAddress, listSavedAddresses, markSavedAddressUsed } from '../../services/savedAddressService';
@@ -332,6 +333,9 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     const known = coords ?? (saved && saved.lat != null && saved.lng != null ? { lat: saved.lat, lng: saved.lng } : null);
     setIsSearching(which);
     try {
+      // Autorisation de position demandée une seule fois, avant la carte (correction du 04/12/2026) ;
+      // un refus n'empêche pas de continuer.
+      await ensureLocationPermission();
       if (known) {
         // quartier par le telephone (gratuit), comme avant
         const district = (await ensureGeocodingPermission()) ? await districtAt(known) : null;
