@@ -17,6 +17,7 @@ import NotificationBell from '../../components/NotificationBell';
 import { signOutAndUnregisterDevice as handleSignOut } from '../../services/pushSetup';
 // Etape « Cartes et adresses » : tuile « Consommation Google » (maquette v2 du 03/12/2026)
 import { countBlockedAccounts, countUnreadServerAlerts } from '../../services/googleUsageService';
+import { getSmsCreditState } from '../../services/settingsService';
 
 interface AdminStats {
   totalMissions: number | null;
@@ -43,6 +44,8 @@ export default function AdminDashboardScreen() {
   const [tab, setTab] = useState<'traitement' | 'gestion'>('traitement');
   const [blockedAccounts, setBlockedAccounts] = useState(0);
   const [serverAlerts, setServerAlerts] = useState(0);
+  // Tuile « Consommation des SMS » : credit AdaSMS bas (niveau calcule par le serveur)
+  const [smsCredit, setSmsCredit] = useState<{ level: number; remaining: number | null }>({ level: 0, remaining: null });
 
   const loadStats = useCallback(async () => {
     const result = await getAdminStats();
@@ -62,6 +65,9 @@ export default function AdminDashboardScreen() {
       getReviewsToModerate().then((r) => setReviewsToModerate(r.reviews?.length ?? 0));
       countBlockedAccounts().then(setBlockedAccounts);
       countUnreadServerAlerts().then(setServerAlerts);
+      getSmsCreditState().then((r) =>
+        setSmsCredit({ level: r.state?.level ?? 0, remaining: r.state?.sms_remaining ?? null })
+      );
     }, [loadStats])
   );
 
@@ -90,7 +96,8 @@ export default function AdminDashboardScreen() {
     // Etape « Cartes et adresses » : compte bloque pour les recherches Google (decision a prendre)
     { route: 'AdminGoogleUsage', icon: '📍', label: 'Comptes bloqués (Google)', count: blockedAccounts },
   ];
-  const toTreat = todoItems.reduce((sum, item) => sum + item.count, 0);
+  const smsCreditLow = smsCredit.level > 0;
+  const toTreat = todoItems.reduce((sum, item) => sum + item.count, 0) + (smsCreditLow ? 1 : 0);
   // Onglet « Gestion » : les ecrans de gestion, en grille de 2 colonnes
   const manageItems = [
     { route: 'AdminMissions', icon: '🚚', label: 'Toutes les missions' },
@@ -98,6 +105,7 @@ export default function AdminDashboardScreen() {
     { route: 'WalletManagement', icon: '👛', label: 'Portefeuilles des chauffeurs' },
     { route: 'AdminSettings', icon: '⚙️', label: 'Réglages' },
     { route: 'AdminGoogleUsage', icon: '📍', label: 'Consommation Google' },
+    { route: 'AdminSmsUsage', icon: '📱', label: 'Consommation des SMS' },
   ];
 
   if (loading) {
@@ -196,6 +204,20 @@ export default function AdminDashboardScreen() {
               <Text style={styles.navArrow}>→</Text>
             </TouchableOpacity>
           ))}
+          {/* Tuile « Consommation des SMS » : ligne affichee seulement quand le credit est bas */}
+          {smsCreditLow && (
+            <TouchableOpacity
+              style={[styles.todoCard, styles.todoCardWarning]}
+              onPress={() => navigation.navigate('AdminSmsUsage')}
+            >
+              <Text style={styles.todoIcon}>📱</Text>
+              <Text style={styles.todoLabel}>{smsCredit.level >= 2 ? 'Crédit SMS presque épuisé' : 'Crédit SMS bas'}</Text>
+              <Text style={styles.todoSms}>
+                {smsCredit.remaining !== null ? `${smsCredit.remaining} SMS restants` : 'à vérifier'}
+              </Text>
+              <Text style={styles.navArrow}>→</Text>
+            </TouchableOpacity>
+          )}
         </>
       ) : (
         <>
@@ -333,6 +355,7 @@ const styles = StyleSheet.create({
   todoLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: '#1A1A2E' },
   todoCount: { fontSize: 26, fontWeight: '800', color: '#F59E0B', marginLeft: 8 },
   todoDone: { fontSize: 14, fontWeight: '600', color: '#28A745', marginLeft: 8 },
+  todoSms: { fontSize: 14, fontWeight: '700', color: '#C25E00', marginLeft: 8 },
   navArrow: {
     fontSize: 16,
     color: '#CCC',
