@@ -212,11 +212,13 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     }
   }, []);
   // Refonte du 25/11/2026 (fiche de travail validee le 24/11/2026) : la saisie
-  // se fait en 3 etapes sur ce meme ecran ; les informations restent en
+  // se fait en etapes sur ce meme ecran ; les informations restent en
   // memoire quand le client avance ou recule. L'envoi ne change pas.
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Fiche du 08/12/2026 (maquette v4) : 4 etapes, l'ancienne etape « Trajet »
+  // est separee en « Lieu de chargement » et « Lieu de livraison ».
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const scrollRef = useRef<ScrollView>(null);
-  const goToStep = useCallback((next: 1 | 2 | 3) => {
+  const goToStep = useCallback((next: 1 | 2 | 3 | 4) => {
     setStep(next);
     setSavedListFor(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -227,7 +229,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (step > 1) {
-          goToStep((step - 1) as 1 | 2);
+          goToStep((step - 1) as 1 | 2 | 3);
           return true;
         }
         return false;
@@ -538,13 +540,16 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
 
   // Controles a chaque « Suivant » (memes regles qu'a l'envoi). Le bouton reste
   // actif et un message nomme le champ manquant.
-  const checkStep1 = (): string | null => {
-    // Maquette v6 : l'adresse peut etre remplie d'apres le point ; elle reste exigee a la fin
+  // Maquette v6 : l'adresse peut etre remplie d'apres le point ; elle reste exigee a la fin
+  const checkPickup = (): string | null => {
     if (!pickupCity) return 'Choisissez la ville de chargement dans la liste.';
-    if (!dropoffCity) return 'Choisissez la ville de livraison dans la liste.';
     if (!pickupPin) return 'Confirmez le point de chargement sur la carte.';
-    if (!dropoffPin) return 'Confirmez le point de livraison sur la carte.';
     if (!pickupAddress.trim()) return "Indiquez l'adresse de chargement.";
+    return null;
+  };
+  const checkDropoff = (): string | null => {
+    if (!dropoffCity) return 'Choisissez la ville de livraison dans la liste.';
+    if (!dropoffPin) return 'Confirmez le point de livraison sur la carte.';
     if (!dropoffAddress.trim()) return "Indiquez l'adresse de livraison.";
     return null;
   };
@@ -563,9 +568,16 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   };
   const handleNext = async () => {
     if (step === 1) {
-      const msg = checkStep1();
+      const msg = checkPickup();
       if (msg) {
-        showMessage('Trajet', msg);
+        showMessage('Lieu de chargement', msg);
+        return;
+      }
+      goToStep(2);
+    } else if (step === 2) {
+      const msg = checkDropoff();
+      if (msg) {
+        showMessage('Lieu de livraison', msg);
         return;
       }
       // Decision 9.3 : chargement et livraison trop proches, le client verifie
@@ -577,14 +589,14 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         );
         if (!goOn) return;
       }
-      goToStep(2);
-    } else if (step === 2) {
+      goToStep(3);
+    } else if (step === 3) {
       const pb = checkStep2();
       if (pb) {
         showMessage(pb.title, pb.text);
         return;
       }
-      goToStep(3);
+      goToStep(4);
     }
   };
 
@@ -613,7 +625,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           { confirmLabel: 'Continuer quand même', cancelLabel: 'Changer de catégorie' }
         );
         if (!keep) {
-          goToStep(2); // « Changer de catégorie »
+          goToStep(3); // « Changer de catégorie »
           return;
         }
       }
@@ -624,10 +636,10 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         { confirmLabel: 'Confirmer', cancelLabel: 'Modifier' }
       );
       if (!timeOk) {
-        goToStep(2); // « Modifier » la date
+        goToStep(3); // « Modifier » la date
         return;
       }
-      // Etape « Cartes et adresses » : les deux points ont ete confirmes sur la carte (etape 1).
+      // Etape « Cartes et adresses » : les deux points ont ete confirmes sur la carte (etapes 1 et 2).
       const pickup = pickupPin!;
       const dropoff = dropoffPin!;
       // Distance par la route rangee dans le carnet du serveur, reprise a la creation
@@ -719,8 +731,8 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   };
 
 
-  const STEP_TITLES = ['Trajet', 'Date, véhicule et chargement', 'Description, prix et récapitulatif'];
-  // Recapitulatif de l'etape 3
+  const STEP_TITLES = ['📍 Lieu de chargement', '🏁 Lieu de livraison', 'Date, véhicule et marchandise', 'Description, prix et récapitulatif'];
+  // Recapitulatif de l'etape 4
   const recapWeight = parseQuantity(cargoWeight);
   const recapVolume = parseQuantity(cargoVolume);
   const recapVehicle = [
@@ -742,9 +754,14 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Maquette v4 du 08/12/2026 : titre et cloche sur une ligne, a la meme place
+            sur les 4 etapes ; « Se deconnecter » sur une ligne a part, au premier ecran
+            seulement ; cette ligne garde sa hauteur (vide) aux autres etapes. */}
         <View style={styles.headerRow}>
-          <Text style={styles.title}>Nouvelle mission</Text>
+          <Text style={styles.title} numberOfLines={1}>Nouvelle mission</Text>
           <NotificationBell />
+        </View>
+        <View style={styles.logoutRow}>
           {step === 1 && (
             <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
               <Text style={styles.logoutButtonText}>🚪 Se déconnecter</Text>
@@ -752,13 +769,13 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           )}
         </View>
         <View style={styles.progressRow}>
-          {[1, 2, 3].map((n) => (
+          {[1, 2, 3, 4].map((n) => (
             <View key={n} style={[styles.progressSegment, n <= step && styles.progressSegmentActive]} />
           ))}
         </View>
         <View style={styles.stepTitleRow}>
           <Text style={styles.stepTitle}>{STEP_TITLES[step - 1]}</Text>
-          <Text style={styles.stepCounter}>Étape {step} sur 3</Text>
+          <Text style={styles.stepCounter}>Étape {step} sur 4</Text>
         </View>
 
         {step === 1 && (
@@ -786,8 +803,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 ))}
               </View>
             )}
-            {/* CHARGEMENT (adresse de depart) */}
-            <Text style={styles.sectionLabel}>📍 CHARGEMENT</Text>
+            {/* Lieu de chargement (adresse de depart) ; titre du bloc retire (maquette v4) */}
             <TouchableOpacity style={styles.gpsButton} onPress={locateClient} disabled={isLocating}>
               {isLocating ? (
                 <ActivityIndicator color={COLORS.primary} />
@@ -842,8 +858,12 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
             )}
             {renderPinLine('pickup')}
             {renderSavedToggle('pickup')}
-            {/* LIVRAISON (adresse d'arrivee) */}
-            <Text style={styles.sectionLabel}>🏁 LIVRAISON</Text>
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            {/* Lieu de livraison (adresse d'arrivee) ; titre du bloc retire (maquette v4) */}
             <TouchableOpacity style={styles.gpsButton} onPress={locateDropoff} disabled={isLocatingDropoff}>
               {isLocatingDropoff ? (
                 <ActivityIndicator color={COLORS.primary} />
@@ -897,7 +917,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           </>
         )}
 
-        {step === 2 && (
+        {step === 3 && (
           <>
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Date et heure de prise en charge</Text>
@@ -909,7 +929,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
               />
             </View>
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Véhicule et chargement</Text>
+              <Text style={styles.cardTitle}>Véhicule et marchandise</Text>
               <View style={styles.vehicleRow}>
                 {VEHICLE_OPTIONS.map((v) => (
                   <TouchableOpacity
@@ -957,7 +977,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
           </>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <>
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Description et prix</Text>
@@ -1030,13 +1050,13 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
         {step > 1 && (
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => goToStep((step - 1) as 1 | 2)}
+            onPress={() => goToStep((step - 1) as 1 | 2 | 3)}
             disabled={isLoading}
           >
             <Text style={styles.backButtonText}>Retour</Text>
           </TouchableOpacity>
         )}
-        {step < 3 ? (
+        {step < 4 ? (
           <TouchableOpacity style={styles.nextButton} onPress={handleNext}>
             <Text style={styles.submitButtonText}>Suivant</Text>
           </TouchableOpacity>
@@ -1085,8 +1105,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: SPACING.lg,
   },
+  // Ligne de « Se deconnecter » : hauteur fixe sur les 4 etapes (maquette v4)
+  logoutRow: { height: 28, alignItems: 'flex-end', justifyContent: 'center', marginBottom: SPACING.sm },
   title: {
     fontSize: 24,
     fontWeight: '700',
