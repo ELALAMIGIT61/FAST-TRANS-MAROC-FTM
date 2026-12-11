@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS } from '../../constants/theme';
+import { vehicleCategoryWithIcon } from '../../constants/vehicleCategories';
 import { getAdminMissions } from '../../services/adminService';
 import { CLIENT_CANCEL_REASONS } from '../../services/missionService';
 
@@ -107,7 +108,7 @@ export default function AdminMissionsScreen() {
         </Text>
       </View>
       <Text style={styles.cardRoute}>📍 {item.pickup_city} → {item.dropoff_city}</Text>
-      <Text style={styles.cardSub}>🚐 {item.vehicle_category?.toUpperCase()}</Text>
+      <Text style={styles.cardSub}>{vehicleCategoryWithIcon(item.vehicle_category)}</Text>
       {item.profiles && (
         <Text style={styles.cardSub}>👤 Client : {item.profiles.full_name}</Text>
       )}

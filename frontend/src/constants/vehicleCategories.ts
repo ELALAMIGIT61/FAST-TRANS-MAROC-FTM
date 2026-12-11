@@ -68,3 +68,10 @@ export function vehicleCategoryLabel(code: string | null | undefined): string {
 export function formatKg(kg: number): string {
   return `${String(Math.round(kg)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} kg`;
 }
+
+/** « 🚚 Plateau / Pick-up » ; le code lui-meme s'il est inconnu, « — » s'il est vide (ecrans de l'administrateur). */
+export function vehicleCategoryWithIcon(code: string | null | undefined): string {
+  const cat = findVehicleCategory(code);
+  if (cat) return `${cat.icon} ${cat.label}`;
+  return code ? code : '—';
+}

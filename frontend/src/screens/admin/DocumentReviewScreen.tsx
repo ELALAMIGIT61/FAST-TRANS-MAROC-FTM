@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { showMessage } from '../../utils/dialogs';
 import { COLORS } from '../../constants/theme';
+import { vehicleCategoryWithIcon } from '../../constants/vehicleCategories';
 import { getPendingDrivers, verifyDocument, rejectDocument } from '../../services/adminService';
 import { formatIsoDateFr } from '../../components/DateOnlyField';
 
@@ -175,7 +176,7 @@ export default function DocumentReviewScreen() {
   const renderDriverCard = ({ item }: { item: Driver }) => (
     <TouchableOpacity style={styles.card} onPress={() => setSelectedDriver(item)}>
       <Text style={styles.cardName}>👤 {item.profiles?.full_name}</Text>
-      <Text style={styles.cardSub}>🚐 {item.vehicle_category?.toUpperCase()} — {item.license_plate}</Text>
+      <Text style={styles.cardSub}>{vehicleCategoryWithIcon(item.vehicle_category)} — {item.license_plate}</Text>
       <Text style={styles.cardSub}>Inscrit le {new Date(item.created_at).toLocaleDateString('fr-MA')}</Text>
       <View style={styles.docRow}>
         {docs.map(d => (
@@ -223,7 +224,7 @@ export default function DocumentReviewScreen() {
             </TouchableOpacity>
             <Text style={styles.modalName}>👤 {selectedDriver.profiles?.full_name}</Text>
             <Text style={styles.modalSub}>📞 {selectedDriver.profiles?.phone_number}</Text>
-            <Text style={styles.modalSub}>🚐 {selectedDriver.vehicle_category} | {selectedDriver.vehicle_brand} {selectedDriver.vehicle_model}</Text>
+            <Text style={styles.modalSub}>{vehicleCategoryWithIcon(selectedDriver.vehicle_category)} | {selectedDriver.vehicle_brand} {selectedDriver.vehicle_model}</Text>
             <Text style={styles.modalSub}>Plaque : {selectedDriver.license_plate}</Text>
             {selectedDriver.vehicle_capacity_kg ? (
               <Text style={styles.modalSub}>Capacité : {selectedDriver.vehicle_capacity_kg} kg</Text>

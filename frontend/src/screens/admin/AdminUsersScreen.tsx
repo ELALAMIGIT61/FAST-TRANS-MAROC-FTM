@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Act
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS } from '../../constants/theme';
+import { vehicleCategoryWithIcon } from '../../constants/vehicleCategories';
 import { getAllDrivers, getProfilesByRole, toggleUserActive } from '../../services/adminService';
 
 // Lot 4 (A6, accord du porteur du 13/11/2026 pour ce fichier protege) : onglets
@@ -115,7 +116,7 @@ export default function AdminUsersScreen() {
           <Text style={styles.statusBadgeText}>{item.profiles?.is_active ? 'Actif' : 'Suspendu'}</Text>
         </View>
       </View>
-      <Text style={styles.cardSub}>{item.vehicle_category?.toUpperCase()} — {item.license_plate}</Text>
+      <Text style={styles.cardSub}>{vehicleCategoryWithIcon(item.vehicle_category)} — {item.license_plate}</Text>
       <Text style={styles.cardSub}>{item.is_verified ? 'Vérifié' : 'Non vérifié'}</Text>
       <TouchableOpacity
         style={[styles.toggleBtn, item.profiles?.is_active ? styles.suspendBtn : styles.activateBtn]}
