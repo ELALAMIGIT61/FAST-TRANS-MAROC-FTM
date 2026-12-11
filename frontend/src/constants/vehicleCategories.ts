@@ -75,3 +75,6 @@ export function vehicleCategoryWithIcon(code: string | null | undefined): string
   if (cat) return `${cat.icon} ${cat.label}`;
   return code ? code : '—';
 }
+
+/** Capacite utile maximale saisie par le chauffeur, en kg (migration 094 : meme plafond sur le serveur). */
+export const MAX_VEHICLE_CAPACITY_KG = 2000;

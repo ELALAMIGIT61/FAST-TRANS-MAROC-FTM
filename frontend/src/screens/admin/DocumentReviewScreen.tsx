@@ -227,7 +227,7 @@ export default function DocumentReviewScreen() {
             <Text style={styles.modalSub}>{vehicleCategoryWithIcon(selectedDriver.vehicle_category)} | {selectedDriver.vehicle_brand} {selectedDriver.vehicle_model}</Text>
             <Text style={styles.modalSub}>Plaque : {selectedDriver.license_plate}</Text>
             {selectedDriver.vehicle_capacity_kg ? (
-              <Text style={styles.modalSub}>Capacité : {selectedDriver.vehicle_capacity_kg} kg</Text>
+              <Text style={styles.modalSub}>Capacité utile : {selectedDriver.vehicle_capacity_kg} kg</Text>
             ) : null}
             <Text style={styles.docHint}>
               ⚠️ Avant de valider : vérifiez que la plaque {selectedDriver.license_plate} figure sur la carte grise, l'assurance et la visite technique, et que la catégorie correspond à la carte grise.

@@ -10,11 +10,6 @@ export const MAX_LOAD_KG: Record<string, number> = Object.fromEntries(
   VEHICLE_CATEGORIES.map((c) => [c.code, c.maxLoadKg])
 );
 
-/** « 1,5 t » a partir de 1500 kg. */
-export function formatTonnes(kg: number): string {
-  return `${String(kg / 1000).replace('.', ',')} t`;
-}
-
 /** Lit un nombre saisi (virgule acceptee). Renvoie null si vide, NaN si invalide. */
 export function parseQuantity(raw: string): number | null {
   const t = raw.replace(',', '.').trim();

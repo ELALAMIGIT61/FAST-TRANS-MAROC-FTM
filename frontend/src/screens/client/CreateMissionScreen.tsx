@@ -964,7 +964,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 maxLength={6}
               />
               <Text style={styles.cargoHelp}>
-                Repères : 1 palette ≈ 1,5 m³ · 1 réfrigérateur ≈ 1 m³ · un studio ≈ 10 m³ · un 3 pièces ≈ 25 m³
+                Repères : 1 palette ≈ 1,5 m³ · 1 réfrigérateur ≈ 1 m³ · un studio ≈ 10 m³ · un 2 pièces ≈ 15 à 20 m³
               </Text>
             </View>
           </>

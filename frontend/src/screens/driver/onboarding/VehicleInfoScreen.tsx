@@ -16,6 +16,7 @@ import { getCommissionAmounts, type CommissionAmounts } from '../../../services/
 import {
   VEHICLE_CATEGORIES as VEHICLE_CATEGORY_LIST,
   VEHICLE_CATEGORIES_INFO,
+  MAX_VEHICLE_CAPACITY_KG,
 } from '../../../constants/vehicleCategories';
 
 type Props = {
@@ -82,7 +83,9 @@ export default function VehicleInfoScreen({ navigation }: Props) {
   // Lot 3 (A9) : capacite obligatoire, nombre entier superieur a 0 (avant : un
   // champ vide envoyait 0, refuse par la base avec un message technique). Pas de
   // maximum metier ; 6 chiffres au plus, pour rester dans les limites de la base.
-  const isCapacityValid = /^[0-9]{1,6}$/.test(capacityKg.trim()) && parseInt(capacityKg.trim(), 10) > 0;
+  // Capacite utile : nombre entier de 1 a MAX_VEHICLE_CAPACITY_KG (2 000 kg, migration 094)
+  const isCapacityValid = /^[0-9]{1,6}$/.test(capacityKg.trim()) && parseInt(capacityKg.trim(), 10) > 0 &&
+    parseInt(capacityKg.trim(), 10) <= MAX_VEHICLE_CAPACITY_KG;
 
   const isFormValid =
     vehicleCategory !== null &&
@@ -207,11 +210,14 @@ export default function VehicleInfoScreen({ navigation }: Props) {
       />
       <TextInput
         style={styles.input}
-        placeholder="Capacité max (kg) — obligatoire"
+        placeholder="Capacité utile max (kg) — obligatoire"
         value={capacityKg}
         onChangeText={setCapacityKg}
         keyboardType="numeric"
       />
+      {capacityKg.trim() !== '' && !isCapacityValid && (
+        <Text style={styles.capacityError}>Capacité utile invalide (nombre entier de 1 à 2 000 kg).</Text>
+      )}
 
       <TouchableOpacity
         style={[styles.button, !isFormValid && styles.buttonDisabled]}
@@ -249,6 +255,7 @@ const styles = StyleSheet.create({
   categoryLabel:      { fontWeight: '700', fontSize: 15, color: '#1A1A2E' },
   categoryLabelSelected: { color: COLORS.primary },
   categoryDesc:       { fontSize: 12, color: '#666', marginTop: 2 },
+  capacityError:      { color: '#DC3545', fontSize: 13, marginTop: -8, marginBottom: 12 },
   categoryCommission: { fontSize: 13, color: COLORS.primary, fontWeight: '700' },
   input:              {
     borderWidth: 1, borderColor: '#DDD', borderRadius: 10,

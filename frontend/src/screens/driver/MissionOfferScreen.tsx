@@ -338,7 +338,7 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
                       driversInfo[offer.driver_id].vehicle_category,
                     // A1 : capacite du camion, a ne pas confondre avec le poids du chargement
                     driversInfo[offer.driver_id].vehicle_capacity_kg != null
-                      ? `capacité ${Number(driversInfo[offer.driver_id].vehicle_capacity_kg).toLocaleString('fr-FR')} kg`
+                      ? `capacité utile ${Number(driversInfo[offer.driver_id].vehicle_capacity_kg).toLocaleString('fr-FR')} kg`
                       : null,
                   ].filter(Boolean).join('  \u00b7  ')}
                 </Text>

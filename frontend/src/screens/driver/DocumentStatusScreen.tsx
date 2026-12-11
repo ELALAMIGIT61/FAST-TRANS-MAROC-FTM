@@ -31,6 +31,7 @@ import { COLORS } from '../../constants/theme';
 import {
   VEHICLE_CATEGORIES as VEHICLE_CATEGORY_LIST,
   VEHICLE_CATEGORIES_INFO,
+  MAX_VEHICLE_CAPACITY_KG,
 } from '../../constants/vehicleCategories';
 
 type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'expired';
@@ -321,8 +322,9 @@ export default function DocumentStatusScreen({ navigation }: Props) {
     }
     const capacityText = vCapacity.trim();
     const capacity = capacityText ? parseInt(capacityText, 10) : null;
-    if (capacityText && (!/^[0-9]+$/.test(capacityText) || !capacity || capacity <= 0)) {
-      setVehicleError('Capacité invalide (nombre de kg supérieur à 0).');
+    if (capacityText && (!/^[0-9]+$/.test(capacityText) || !capacity || capacity <= 0 ||
+        capacity > MAX_VEHICLE_CAPACITY_KG)) {
+      setVehicleError('Capacité utile invalide (nombre entier de 1 à 2 000 kg).');
       return;
     }
 
@@ -393,7 +395,7 @@ export default function DocumentStatusScreen({ navigation }: Props) {
           ) : null}
           <Text style={styles.detail}>Plaque : {vehicle.license_plate}</Text>
           {vehicle.vehicle_capacity_kg ? (
-            <Text style={styles.detail}>Capacité : {vehicle.vehicle_capacity_kg} kg</Text>
+            <Text style={styles.detail}>Capacité utile : {vehicle.vehicle_capacity_kg} kg</Text>
           ) : null}
 
           {!editingVehicle ? (
@@ -443,7 +445,7 @@ export default function DocumentStatusScreen({ navigation }: Props) {
               />
               <TextInput
                 style={styles.input}
-                placeholder="Capacité max (kg)"
+                placeholder="Capacité utile max (kg)"
                 value={vCapacity}
                 onChangeText={setVCapacity}
                 keyboardType="numeric"
