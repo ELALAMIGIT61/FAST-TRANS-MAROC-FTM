@@ -13,34 +13,24 @@ import { createDriverProfile, VehicleCategory } from '../../../services/driverSe
 import { supabase } from '../../../lib/supabaseClient';
 import { COLORS } from '../../../constants/theme';
 import { getCommissionAmounts, type CommissionAmounts } from '../../../services/settingsService';
+import {
+  VEHICLE_CATEGORIES as VEHICLE_CATEGORY_LIST,
+  VEHICLE_CATEGORIES_INFO,
+} from '../../../constants/vehicleCategories';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
-const VEHICLE_CATEGORIES = [
-  {
-    value:       'vul' as VehicleCategory,
-    label_fr:    'VUL',
-    description: '≤ 3,5 tonnes',
-    commission:  '25 DH',
-    icon:        '🚐',
-  },
-  {
-    value:       'n2_medium' as VehicleCategory,
-    label_fr:    'N2 Moyen',
-    description: '3,5 – 7,5 tonnes',
-    commission:  '40 DH',
-    icon:        '🚛',
-  },
-  {
-    value:       'n2_large' as VehicleCategory,
-    label_fr:    'N2 Grand',
-    description: '7,5 – 12 tonnes',
-    commission:  '50 DH',
-    icon:        '🚚',
-  },
-];
+// Migration 093 : les 3 categories de VUL viennent du fichier commun (maquette v3) :
+// nom et exemples de modeles ; commission lue dans les reglages.
+const VEHICLE_CATEGORIES = VEHICLE_CATEGORY_LIST.map((c) => ({
+  value:      c.code as VehicleCategory,
+  label_fr:   c.label,
+  examples:   c.examples,
+  commission: `${c.defaultCommission} DH`,
+  icon:       c.icon,
+}));
 
 const LICENSE_PLATE_REGEX = /^[0-9]{1,6}-[A-Z]-[0-9]+$/;
 
@@ -169,6 +159,8 @@ export default function VehicleInfoScreen({ navigation }: Props) {
 
       <Text style={styles.title}>Votre véhicule</Text>
 
+      <Text style={styles.info}>ℹ️ {VEHICLE_CATEGORIES_INFO}</Text>
+
       {/* Category selector */}
       <View style={styles.categoryRow}>
         {VEHICLE_CATEGORIES.map(cat => (
@@ -181,8 +173,12 @@ export default function VehicleInfoScreen({ navigation }: Props) {
             onPress={() => setVehicleCategory(cat.value)}
           >
             <Text style={styles.categoryIcon}>{cat.icon}</Text>
-            <Text style={styles.categoryLabel}>{cat.label_fr}</Text>
-            <Text style={styles.categoryDesc}>{cat.description}</Text>
+            <View style={styles.categoryBody}>
+              <Text style={[styles.categoryLabel, vehicleCategory === cat.value && styles.categoryLabelSelected]}>
+                {cat.label_fr}
+              </Text>
+              <Text style={styles.categoryDesc}>Ex. : {cat.examples}</Text>
+            </View>
             <Text style={styles.categoryCommission}>
               {commissions[cat.value] !== undefined ? `${commissions[cat.value]} DH` : cat.commission}
             </Text>
@@ -236,17 +232,24 @@ const styles = StyleSheet.create({
   step:               { color: '#888', fontSize: 13, marginBottom: 6 },
   progressBar:        { height: 6, backgroundColor: '#E0E0E0', borderRadius: 3, marginBottom: 24 },
   progressFill:       { height: '100%', backgroundColor: COLORS.primary, borderRadius: 3 },
-  title:              { fontSize: 22, fontWeight: '700', marginBottom: 20, color: '#1A1A2E' },
-  categoryRow:        { flexDirection: 'row', gap: 10, marginBottom: 20 },
+  title:              { fontSize: 22, fontWeight: '700', marginBottom: 12, color: '#1A1A2E' },
+  // Migration 093 (maquette v3) : ligne d'information et liste de 3 lignes
+  info:               {
+    backgroundColor: '#E7F1FF', borderWidth: 1, borderColor: '#B6D4FE', borderRadius: 8,
+    padding: 8, fontSize: 13, color: '#084298', marginBottom: 12,
+  },
+  categoryRow:        { flexDirection: 'column', gap: 8, marginBottom: 20 },
   categoryCard:       {
-    flex: 1, borderWidth: 1.5, borderColor: '#DDD', borderRadius: 12,
+    flexDirection: 'row', borderWidth: 1.5, borderColor: '#DDD', borderRadius: 12,
     padding: 10, alignItems: 'center',
   },
   categoryCardSelected: { borderColor: COLORS.primary, backgroundColor: '#F0F4FF' },
-  categoryIcon:       { fontSize: 24 },
-  categoryLabel:      { fontWeight: '700', fontSize: 13, marginTop: 4, color: '#1A1A2E' },
-  categoryDesc:       { fontSize: 10, color: '#666', textAlign: 'center' },
-  categoryCommission: { fontSize: 11, color: COLORS.primary, fontWeight: '600', marginTop: 2 },
+  categoryIcon:       { fontSize: 26, width: 36, textAlign: 'center', marginRight: 8 },
+  categoryBody:       { flex: 1, marginRight: 8 },
+  categoryLabel:      { fontWeight: '700', fontSize: 15, color: '#1A1A2E' },
+  categoryLabelSelected: { color: COLORS.primary },
+  categoryDesc:       { fontSize: 12, color: '#666', marginTop: 2 },
+  categoryCommission: { fontSize: 13, color: COLORS.primary, fontWeight: '700' },
   input:              {
     borderWidth: 1, borderColor: '#DDD', borderRadius: 10,
     padding: 14, marginBottom: 14, fontSize: 15, backgroundColor: '#FAFAFA',

@@ -84,7 +84,7 @@ export async function updateAppSetting(
 export type CommissionAmounts = Record<string, number>;
 
 // Montants affiches tant que le serveur n'a pas repondu (valeurs de depart)
-export const DEFAULT_COMMISSION_AMOUNTS: CommissionAmounts = { vul: 25, n2_medium: 40, n2_large: 50 };
+export const DEFAULT_COMMISSION_AMOUNTS: CommissionAmounts = { fourgonnette: 25, plateau: 30, grand_fourgon: 35 };
 
 export async function getCommissionAmounts(): Promise<{ amounts?: CommissionAmounts; error?: string }> {
   const { data, error } = await supabase.rpc('get_commission_amounts');

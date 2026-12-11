@@ -3,7 +3,7 @@
 
 import { supabase } from '../lib/supabaseClient';
 
-export type VehicleCategory = 'vul' | 'n2_medium' | 'n2_large';
+export type VehicleCategory = 'fourgonnette' | 'plateau' | 'grand_fourgon';
 
 export interface VehicleData {
   vehicle_category:    VehicleCategory;

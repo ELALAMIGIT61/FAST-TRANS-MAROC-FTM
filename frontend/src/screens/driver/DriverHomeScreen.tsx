@@ -9,6 +9,7 @@ import {
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
+import { VEHICLE_CATEGORIES } from '../../constants/vehicleCategories';
 import { startBackgroundTracking, stopBackgroundTracking } from '../../services/locationService';
 import { subscribeToNewMissions, subscribeToMissionUpdates, unsubscribeChannel } from '../../services/realtimeService';
 import { supabase } from '../../lib/supabaseClient';
@@ -35,11 +36,10 @@ type RootStackParamList = {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DriverHome'>;
 
-const VEHICLE_LABELS: Record<string, string> = {
-  vul: 'VUL',
-  n2_medium: 'N2 Moyen',
-  n2_large: 'N2 Grand',
-};
+// Migration 093 : noms des 3 categories de VUL, lus dans le fichier commun
+const VEHICLE_LABELS: Record<string, string> = Object.fromEntries(
+  VEHICLE_CATEGORIES.map((c) => [c.code, c.label])
+);
 
 export default function DriverHomeScreen({ route, navigation }: Props) {
   const { driverId, vehicleCategory } = route.params;
@@ -195,7 +195,7 @@ export default function DriverHomeScreen({ route, navigation }: Props) {
         const mission = missionData as unknown as Mission;
 
         // A1 F1 (migration 066) : le rayon de diffusion depend de la categorie
-        // (reglable par l'admin : VUL 60 km, N2 sans limite au depart) ; il est
+        // (reglable par l'admin : 60 km pour les 3 categories depuis la migration 093) ; il est
         // verifie par le serveur. En cas d'echec, la mission est affichee.
         const { data: inRange, error: rangeError } = await supabase.rpc('driver_mission_in_range', {
           p_mission_id: mission.id,
@@ -367,7 +367,7 @@ export default function DriverHomeScreen({ route, navigation }: Props) {
       <View style={styles.header}>
         <View>
           <Text style={styles.greeting}>Bonjour, Chauffeur</Text>
-          {/* A1 : libelle lisible au lieu du code interne (n2_medium) */}
+          {/* A1 : libelle lisible au lieu du code interne (plateau) */}
           <Text style={styles.vehicleInfo}>{VEHICLE_LABELS[vehicleCategory] ?? vehicleCategory}</Text>
         </View>
         <NotificationBell />

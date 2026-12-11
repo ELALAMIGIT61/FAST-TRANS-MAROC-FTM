@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import { COLORS } from '../../constants/theme';
+import { VEHICLE_CATEGORIES } from '../../constants/vehicleCategories';
 import { Transaction } from '../../services/walletService';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -34,11 +35,10 @@ const TRANSACTION_CONFIG: Record<string, TransactionConfig> = {
   refund:     { icon: '↩️', label: 'Remboursement',   color: '#28A745', sign: '+' },
 };
 
-const VEHICLE_LABELS: Record<string, string> = {
-  vul:       '🚐 VUL',
-  n2_medium: '🚛 N2 Medium',
-  n2_large:  '🚚 N2 Large',
-};
+// Migration 093 : icone et nom des 3 categories de VUL, lus dans le fichier commun
+const VEHICLE_LABELS: Record<string, string> = Object.fromEntries(
+  VEHICLE_CATEGORIES.map((c) => [c.code, `${c.icon} ${c.label}`])
+);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

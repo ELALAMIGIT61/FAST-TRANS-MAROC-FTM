@@ -307,7 +307,7 @@ export async function saveRegistrationDates(
  * chauffeur devient indisponible jusqu'a la validation de l'administrateur.
  * Verifie qu'une ligne a bien ete modifiee (RLS : 0 ligne, aucune erreur).
  */
-export type VehicleCategoryCode = 'vul' | 'n2_medium' | 'n2_large';
+export type VehicleCategoryCode = 'fourgonnette' | 'plateau' | 'grand_fourgon';
 
 export interface VehicleChangeInput {
   vehicle_category:    VehicleCategoryCode;

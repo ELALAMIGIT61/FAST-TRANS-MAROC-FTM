@@ -28,6 +28,7 @@ import {
 } from '../../services/settingsService';
 // Etape « Cartes et adresses » : choix de recherche d'adresse par agglomeration (migration 086)
 import { getLookupZones, setZoneLookupMode, type LookupZone } from '../../services/googleUsageService';
+import { VEHICLE_CATEGORIES } from '../../constants/vehicleCategories';
 
 type Group = {
   prefix: string;
@@ -258,16 +259,15 @@ const GROUPS: Group[] = [
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
-  vul: 'VUL',
-  n2_medium: 'N2 Moyen',
-  n2_large: 'N2 Grand',
+  // Migration 093 : noms des 3 categories de VUL, lus dans le fichier commun
+  ...Object.fromEntries(VEHICLE_CATEGORIES.map((c) => [c.code, c.label])),
   months: 'Toutes catégories',
   // A1 (migration 077)
   first: '1er rappel',
   second: '2e rappel',
   days: 'Toutes catégories',
 };
-const CATEGORY_ORDER = ['vul', 'n2_medium', 'n2_large', 'first', 'second'];
+const CATEGORY_ORDER = [...VEHICLE_CATEGORIES.map((c) => c.code as string), 'first', 'second'];
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -314,7 +314,7 @@ export default function AdminSettingsScreen() {
   );
 
   const save = async (setting: AppSetting, group: Group | null, label: string) => {
-    // label : nom complet du reglage, ex. « Écart entre missions — VUL »
+    // label : nom complet du reglage, ex. « Écart entre missions — Plateau / Pick-up »
     const raw = (drafts[setting.key] ?? '').replace(',', '.').trim();
     const value = Number(raw);
     const unit = group?.unit ?? '';

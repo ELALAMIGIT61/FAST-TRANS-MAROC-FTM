@@ -28,6 +28,10 @@ import {
 } from '../../services/documentService';
 import DateOnlyField, { todayIsoDate, formatIsoDateFr } from '../../components/DateOnlyField';
 import { COLORS } from '../../constants/theme';
+import {
+  VEHICLE_CATEGORIES as VEHICLE_CATEGORY_LIST,
+  VEHICLE_CATEGORIES_INFO,
+} from '../../constants/vehicleCategories';
 
 type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'expired';
 
@@ -52,12 +56,10 @@ interface VehicleInfo {
   vehicle_capacity_kg: number | null;
 }
 
-// Mêmes catégories et même contrôle de plaque qu'à l'inscription (étape 1)
-const VEHICLE_CATEGORIES: { value: VehicleCategoryCode; label: string; description: string; icon: string }[] = [
-  { value: 'vul',       label: 'VUL',      description: '≤ 3,5 tonnes',     icon: '🚐' },
-  { value: 'n2_medium', label: 'N2 Moyen', description: '3,5 – 7,5 tonnes', icon: '🚛' },
-  { value: 'n2_large',  label: 'N2 Grand', description: '7,5 – 12 tonnes',  icon: '🚚' },
-];
+// Mêmes catégories et même contrôle de plaque qu'à l'inscription (étape 1).
+// Migration 093 : les 3 catégories de VUL viennent du fichier commun (noms et exemples).
+const VEHICLE_CATEGORIES: { value: VehicleCategoryCode; label: string; examples: string; icon: string }[] =
+  VEHICLE_CATEGORY_LIST.map((c) => ({ value: c.code, label: c.label, examples: c.examples, icon: c.icon }));
 
 const LICENSE_PLATE_REGEX = /^[0-9]{1,6}-[A-Z]-[0-9]+$/;
 
@@ -68,7 +70,7 @@ const VEHICLE_CHANGE_WARNING =
 
 function categoryLabel(code: string | null | undefined): string {
   const cat = VEHICLE_CATEGORIES.find(c => c.value === code);
-  return cat ? `${cat.icon} ${cat.label} (${cat.description})` : (code ?? '');
+  return cat ? `${cat.icon} ${cat.label}` : (code ?? '');
 }
 
 const TECHNICAL_INSPECTION_HINT =
@@ -402,6 +404,7 @@ export default function DocumentStatusScreen({ navigation }: Props) {
             </View>
           ) : (
             <View style={styles.form}>
+              <Text style={styles.categoryInfo}>ℹ️ {VEHICLE_CATEGORIES_INFO}</Text>
               <View style={styles.categoryRow}>
                 {VEHICLE_CATEGORIES.map(cat => (
                   <TouchableOpacity
@@ -410,8 +413,12 @@ export default function DocumentStatusScreen({ navigation }: Props) {
                     onPress={() => setVCategory(cat.value)}
                   >
                     <Text style={styles.categoryIcon}>{cat.icon}</Text>
-                    <Text style={styles.categoryLabel}>{cat.label}</Text>
-                    <Text style={styles.categoryDesc}>{cat.description}</Text>
+                    <View style={styles.categoryBody}>
+                      <Text style={[styles.categoryLabel, vCategory === cat.value && styles.categoryLabelSelected]}>
+                        {cat.label}
+                      </Text>
+                      <Text style={styles.categoryDesc}>Ex. : {cat.examples}</Text>
+                    </View>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -627,15 +634,22 @@ const styles = StyleSheet.create({
     paddingVertical: 8, paddingHorizontal: 14,
   },
   cancelBtnText:  { color: '#555', fontWeight: '600', fontSize: 13 },
-  categoryRow:    { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  // Migration 093 : liste de 3 lignes, comme l'écran « Votre véhicule » (maquette v3)
+  categoryInfo:   {
+    backgroundColor: '#E7F1FF', borderWidth: 1, borderColor: '#B6D4FE', borderRadius: 8,
+    padding: 8, fontSize: 13, color: '#084298', marginBottom: 8,
+  },
+  categoryRow:    { flexDirection: 'column', gap: 8, marginBottom: 12 },
   categoryCard:   {
-    flex: 1, borderWidth: 1.5, borderColor: '#DDD', borderRadius: 10,
+    flexDirection: 'row', borderWidth: 1.5, borderColor: '#DDD', borderRadius: 10,
     padding: 8, alignItems: 'center', backgroundColor: '#FFFFFF',
   },
   categoryCardSelected: { borderColor: COLORS.primary, backgroundColor: '#F0F4FF' },
-  categoryIcon:   { fontSize: 22 },
-  categoryLabel:  { fontWeight: '700', fontSize: 13, marginTop: 4, color: '#1A1A2E' },
-  categoryDesc:   { fontSize: 10, color: '#666', textAlign: 'center' },
+  categoryIcon:   { fontSize: 24, width: 34, textAlign: 'center', marginRight: 8 },
+  categoryBody:   { flex: 1 },
+  categoryLabel:  { fontWeight: '700', fontSize: 15, color: '#1A1A2E' },
+  categoryLabelSelected: { color: COLORS.primary },
+  categoryDesc:   { fontSize: 12, color: '#666', marginTop: 2 },
   input:          {
     borderWidth: 1, borderColor: '#DDD', borderRadius: 10,
     padding: 12, marginBottom: 10, fontSize: 15, backgroundColor: '#FFFFFF',

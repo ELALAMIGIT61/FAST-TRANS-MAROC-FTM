@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, AppState } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
+import { VEHICLE_CATEGORIES } from '../../constants/vehicleCategories';
 import {
   counterMissionOffer,
   acceptMissionOffer,
@@ -105,11 +106,10 @@ interface Props {
 }
 
 
-const VEHICLE_LABELS: Record<string, string> = {
-  vul: 'VUL',
-  n2_medium: 'N2 Moyen',
-  n2_large: 'N2 Grand',
-};
+// Migration 093 : noms des 3 categories de VUL, lus dans le fichier commun
+const VEHICLE_LABELS: Record<string, string> = Object.fromEntries(
+  VEHICLE_CATEGORIES.map((c) => [c.code, c.label])
+);
 
 export default function MissionOfferScreen({ missionId, role, driverId, onMissionResolved }: Props) {
   const [clientOffers, setClientOffers] = useState<MissionOffer[]>([]);
@@ -333,7 +333,7 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
               {driversInfo[offer.driver_id] && (
                 <Text style={styles.driverInfoText}>
                   {[
-                    // A1 : libelle lisible au lieu du code interne (n2_medium)
+                    // A1 : libelle lisible au lieu du code interne (plateau)
                     VEHICLE_LABELS[driversInfo[offer.driver_id].vehicle_category] ??
                       driversInfo[offer.driver_id].vehicle_category,
                     // A1 : capacite du camion, a ne pas confondre avec le poids du chargement

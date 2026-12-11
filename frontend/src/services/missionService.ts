@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { notifyMissionAccepted } from './notificationTemplates';
 
-export type VehicleCategory = 'vul' | 'n2_medium' | 'n2_large';
+export type VehicleCategory = 'fourgonnette' | 'plateau' | 'grand_fourgon';
 export type MissionType = 'transport' | 'ecommerce_parcel';
 export type MissionStatus =
   | 'pending'
@@ -34,7 +34,7 @@ export interface CreateMissionData {
   negotiated_price?: number;
   client_notes?: string;
   scheduled_pickup_time: string;
-  // A1 F6 (migration 068) : poids obligatoire pour N2 (transport), facultatif pour VUL
+  // A1 F6 (migration 068) ; facultatif pour toutes les categories depuis la migration 093
   cargo_weight_kg?: number;
   cargo_volume_m3?: number;
   // Etape « Cartes et adresses » (migration 086) : point confirme par le client sur la carte.

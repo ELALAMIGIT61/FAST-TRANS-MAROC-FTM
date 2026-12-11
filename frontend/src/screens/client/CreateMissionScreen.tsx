@@ -24,7 +24,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../../lib/supabaseClient';
 import CityPicker from '../../components/CityPicker';
 import { findCity } from '../../constants/moroccoCities';
-import { MAX_LOAD_KG, formatTonnes, parseQuantity } from '../../utils/cargo';
+import { MAX_LOAD_KG, parseQuantity } from '../../utils/cargo';
+import { VEHICLE_CATEGORIES, formatKg } from '../../constants/vehicleCategories';
 import { usePendingNavigation } from '../../hooks/usePendingNavigation';
 import { ensureGeocodingPermission, districtAt } from '../../services/geocodingService';
 // Etape « Cartes et adresses » : carte de confirmation de l'epingle (maquette v4 du 03/12/2026)
@@ -53,12 +54,12 @@ type RootStackParamList = {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateMission'>;
 
-// A1 F6 : charge utile maximale indiquee au client sous chaque categorie (MAX_LOAD_KG)
-const VEHICLE_OPTIONS: { key: VehicleCategory; label: string; commission: number; icon: string }[] = [
-  { key: 'vul', label: 'VUL', commission: 25, icon: '🚐' },
-  { key: 'n2_medium', label: 'N2 Moyen', commission: 40, icon: '🚛' },
-  { key: 'n2_large', label: 'N2 Grand', commission: 50, icon: '🚚' },
-];
+// Migration 093 : les 3 categories de VUL viennent du fichier commun ; charge utile
+// indiquee au client a cote du nom (maquette v3).
+const VEHICLE_OPTIONS: { key: VehicleCategory; label: string; commission: number; icon: string; description: string }[] =
+  VEHICLE_CATEGORIES.map((c) => ({
+    key: c.code, label: c.label, commission: c.defaultCommission, icon: c.icon, description: c.description,
+  }));
 
 export default function CreateMissionScreen({ route, navigation }: Props) {
   const { clientProfileId } = route.params;
@@ -147,7 +148,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   const [needsLoading, setNeedsLoading] = useState(false);
   const [description, setDescription] = useState('');
   const [negotiatedPrice, setNegotiatedPrice] = useState('');
-  // A1 F6 : poids (obligatoire pour N2, facultatif pour VUL) et volume (facultatif)
+  // A1 F6 : poids et volume, facultatifs pour toutes les categories (migration 093)
   const [cargoWeight, setCargoWeight] = useState('');
   const [cargoVolume, setCargoVolume] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -311,13 +312,11 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
   // Le client la demande lui-meme avec le bouton « Ma position actuelle ».
 
   const selectedVehicle = VEHICLE_OPTIONS.find((v) => v.key === vehicleCategory);
-  const weightRequired = vehicleCategory === 'n2_medium' || vehicleCategory === 'n2_large';
   // A1 (correction 15) : le GPS n'est plus obligatoire ; il faut une adresse et une ville.
   const canSubmit =
     !!pickupAddress.trim() && !!pickupCity && !!dropoffAddress.trim() && !!dropoffCity &&
     !!pickupPin && !!dropoffPin &&
-    !!vehicleCategory && !!scheduledPickupTime && !isLoading &&
-    (!weightRequired || !!cargoWeight.trim());
+    !!vehicleCategory && !!scheduledPickupTime && !isLoading;
 
   // Etape « Cartes et adresses » : ouvre la carte de confirmation pour une adresse.
   // Point de depart : point deja confirme, sinon position GPS, sinon point appris d'une
@@ -561,9 +560,6 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
     if ((weight !== null && !(weight > 0)) || (volume !== null && !(volume > 0))) {
       return { title: 'Chargement', text: 'Le poids et le volume doivent être des nombres positifs.' };
     }
-    if (weightRequired && weight === null) {
-      return { title: 'Chargement', text: "Merci d'indiquer le poids approximatif du chargement." };
-    }
     return null;
   };
   const handleNext = async () => {
@@ -609,18 +605,14 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
       showMessage('Chargement', 'Le poids et le volume doivent être des nombres positifs.');
       return;
     }
-    if (weightRequired && weight === null) {
-      showMessage('Chargement', 'Merci d\'indiquer le poids approximatif du chargement.');
-      return;
-    }
     setIsLoading(true);
     try {
       const maxLoad = vehicleCategory ? MAX_LOAD_KG[vehicleCategory] : undefined;
       if (weight !== null && maxLoad && weight > maxLoad) {
         const keep = await confirmAction(
           'Charge élevée',
-          `⚠️ ${weight.toLocaleString('fr-FR')} kg dépasse la charge utile habituelle d'un ` +
-            `${selectedVehicle?.label ?? 'véhicule de cette catégorie'} (${formatTonnes(maxLoad)}). ` +
+          `⚠️ ${formatKg(weight)} dépasse la charge utile habituelle de la catégorie ` +
+            `${selectedVehicle?.label ?? 'choisie'} (${formatKg(maxLoad)}). ` +
             'Voulez-vous choisir une autre catégorie ?',
           { confirmLabel: 'Continuer quand même', cancelLabel: 'Changer de catégorie' }
         );
@@ -938,13 +930,18 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                     onPress={() => setVehicleCategory(v.key)}
                   >
                     <Text style={styles.vehicleIcon}>{v.icon}</Text>
-                    <Text style={[styles.vehicleLabel, vehicleCategory === v.key && styles.vehicleLabelActive]}>
-                      {v.label}
-                    </Text>
+                    <View style={styles.vehicleBody}>
+                      <Text style={[styles.vehicleLabel, vehicleCategory === v.key && styles.vehicleLabelActive]}>
+                        {v.label}
+                      </Text>
+                      <View style={styles.vehicleLoadBadge}>
+                        <Text style={styles.vehicleLoad}>jusqu'à {formatKg(MAX_LOAD_KG[v.key])}</Text>
+                      </View>
+                      <Text style={styles.vehicleDescription}>{v.description}</Text>
+                    </View>
                     <Text style={[styles.vehicleCommission, vehicleCategory === v.key && styles.vehicleCommissionActive]}>
                       {commissions[v.key] ?? v.commission} DH
                     </Text>
-                    <Text style={styles.vehicleLoad}>jusqu'à {formatTonnes(MAX_LOAD_KG[v.key])}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -952,11 +949,7 @@ export default function CreateMissionScreen({ route, navigation }: Props) {
                 style={[styles.input, styles.inputLarge]}
                 value={cargoWeight}
                 onChangeText={setCargoWeight}
-                placeholder={
-                  weightRequired
-                    ? 'Poids approximatif en kg (obligatoire)'
-                    : 'Poids approximatif en kg (optionnel)'
-                }
+                placeholder="Poids approximatif en kg (optionnel)"
                 placeholderTextColor={COLORS.textSecondary}
                 keyboardType="decimal-pad"
                 maxLength={7}
@@ -1173,9 +1166,10 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   textArea: { minHeight: 80, textAlignVertical: 'top' },
-  vehicleRow: { flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.sm },
+  // Migration 093 (maquette v3) : liste de 3 lignes au lieu de 3 cartes cote a cote
+  vehicleRow: { flexDirection: 'column', gap: SPACING.sm, marginBottom: SPACING.sm },
   vehicleCard: {
-    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     padding: SPACING.sm,
     borderRadius: BORDER_RADIUS.md,
@@ -1187,12 +1181,24 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primary + '10',
   },
-  vehicleIcon: { fontSize: 24, marginBottom: 4 },
-  vehicleLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+  vehicleIcon: { fontSize: 26, width: 36, textAlign: 'center', marginRight: SPACING.sm },
+  vehicleBody: { flex: 1, marginRight: SPACING.sm },
+  vehicleLabel: { fontSize: 15, fontWeight: '700', color: COLORS.textSecondary },
   vehicleLabelActive: { color: COLORS.primary },
-  vehicleCommission: { fontSize: 13, fontWeight: '700', color: COLORS.text, marginTop: 2 },
+  vehicleCommission: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   vehicleCommissionActive: { color: COLORS.primary },
-  vehicleLoad: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  vehicleLoadBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.cta,
+    backgroundColor: '#FFF3CD',
+  },
+  vehicleLoad: { fontSize: 12, fontWeight: '700', color: '#7A4A00' },
+  vehicleDescription: { fontSize: 12, color: COLORS.textSecondary, marginTop: 4, lineHeight: 16 },
   cargoHelp: { fontSize: 12, color: COLORS.textSecondary, marginTop: -4, marginBottom: 8 },
   toggleRow: {
     flexDirection: 'row',

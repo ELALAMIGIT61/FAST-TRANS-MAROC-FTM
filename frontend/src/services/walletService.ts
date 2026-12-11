@@ -57,7 +57,7 @@ export interface Transaction {
 }
 
 export type TransactionFilter = 'all' | 'commission' | 'topup' | 'refund';
-export type VehicleCategory = 'vul' | 'n2_medium' | 'n2_large';
+export type VehicleCategory = 'fourgonnette' | 'plateau' | 'grand_fourgon';
 
 // ─── getDriverDashboard ───────────────────────────────────────────────────────
 
