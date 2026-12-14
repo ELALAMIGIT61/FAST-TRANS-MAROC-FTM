@@ -55,6 +55,7 @@ async function notifyDocumentExpiry(
     vehicle_registration: 'Carte grise', // lot 1 (B1) : rappels de la carte grise
     insurance:            'Assurance',
     technical_inspection: 'Visite technique',
+    cin:                  "Carte d'identité (CIN)", // migration 097 : rappels de la CIN
   };
   const docLabel = docLabels[documentType] || documentType;
   const urgency  = daysLeft <= 7 ? '🔴 URGENT — ' : daysLeft <= 15 ? '🟠 ' : '🟡 ';
