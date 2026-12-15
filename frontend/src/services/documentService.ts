@@ -352,3 +352,202 @@ export async function saveVehicleChange(
   console.log('[FTM-DEBUG] Vehicle - Vehicle change saved', { driverId });
   return { success: true };
 }
+
+// =============================================================================
+// Lot 2, etape 2b (migrations 097 et 098) : documents ranges dans le registre
+// (CIN, permis recto et verso, selfies). Les fonctions du serveur font tous les
+// controles ; l'application n'ecrit jamais directement dans le registre.
+// =============================================================================
+
+export type RegistryDocumentType =
+  | 'cin' | 'driver_license' | 'selfies'
+  | 'vehicle_registration' | 'insurance' | 'technical_inspection'
+  | 'vehicle_photos' | 'owner_authorization' | 'owner_cin';
+
+export type RegistryStatus = 'pending' | 'verified' | 'rejected' | 'expired';
+
+export interface RegistryFile {
+  side: string;
+  file: string;   // emplacement dans l'espace prive, ou ancien lien complet (https)
+}
+
+export interface RegistryDocument {
+  document_type:      RegistryDocumentType;
+  document_number:    string | null;
+  expiry_date:        string | null;
+  first_service_date: string | null;
+  status:             RegistryStatus;
+  rejection_reason:   string | null;
+  updated_at:         string;
+  in_registry:        boolean;
+  required:           boolean;
+  missing_sides:      string[];
+  files:              RegistryFile[];
+}
+
+export interface DriverDocumentsData {
+  driver_id:           string;
+  full_name:           string | null;
+  phone_number:        string | null;
+  birth_date:          string | null;
+  activity_cities:     string[];
+  vehicle_category:    string | null;
+  vehicle_brand:       string | null;
+  vehicle_model:       string | null;
+  license_plate:       string | null;
+  vehicle_capacity_kg: number | null;
+  is_verified:         boolean;
+  is_available:        boolean;
+  created_at:          string;
+  required_types:      RegistryDocumentType[];
+  missing_types:       RegistryDocumentType[];
+  documents:           RegistryDocument[];
+}
+
+export const REGISTRY_LABELS: Record<RegistryDocumentType, { fr: string; icon: string }> = {
+  cin:                  { fr: "Carte d'identité (CIN)",  icon: '🪪' },
+  driver_license:       { fr: 'Permis de conduire',      icon: '🪪' },
+  selfies:              { fr: 'Selfies',                 icon: '🤳' },
+  vehicle_registration: { fr: 'Carte grise',             icon: '📄' },
+  insurance:            { fr: 'Assurance',               icon: '🛡️' },
+  technical_inspection: { fr: 'Visite technique',        icon: '🔧' },
+  vehicle_photos:       { fr: 'Photos du véhicule',      icon: '🚚' },
+  owner_authorization:  { fr: 'Procuration ou contrat',  icon: '📝' },
+  owner_cin:            { fr: 'CIN du propriétaire',     icon: '🪪' },
+};
+
+export const SIDE_LABELS: Record<string, string> = {
+  recto:    'Recto',
+  verso:    'Verso',
+  visage:   'Visage',
+  avec_cin: 'Avec CIN',
+  avant:    'Avant',
+  cote:     'Côté',
+  unique:   'Document',
+};
+
+// Faces de chaque document du registre (meme liste que le serveur)
+export const DOCUMENT_SIDES: Partial<Record<RegistryDocumentType, string[]>> = {
+  cin:            ['recto', 'verso'],
+  driver_license: ['recto', 'verso'],
+  selfies:        ['visage', 'avec_cin'],
+};
+
+export const PHOTO_QUALITY_NOTE =
+  '📷 Prenez des photos nettes des pièces originales (pas de photocopie), en entier et bien lisibles.';
+export const DOCUMENTS_PURPOSE_NOTE =
+  '🔒 Vos documents servent uniquement à vérifier votre identité et votre véhicule.';
+
+async function callRpc<T>(name: string, args?: Record<string, unknown>): Promise<{ data?: T; error?: string }> {
+  const { data, error } = await supabase.rpc(name, args ?? {});
+  if (error) {
+    console.log('[FTM-DEBUG] Document - RPC error', { name, error: error.message });
+    return { error: cleanServerMessage(error.message) };
+  }
+  return { data: data as T };
+}
+
+/** Documents du chauffeur connecte (registre). */
+export function getMyDocuments() {
+  return callRpc<DriverDocumentsData>('my_driver_documents');
+}
+
+/** Nom (comme sur la CIN) et villes d'activite. Un nom corrige remet la CIN en attente. */
+export function saveNameAndCities(fullName: string, cities: string[]) {
+  return callRpc<{ full_name: string; activity_cities: string[]; cin_pending: boolean }>(
+    'driver_set_name_and_cities', { p_full_name: fullName, p_cities: cities });
+}
+
+/** Numero et dates de la CIN (avec la date de naissance) ou du permis. */
+export function saveDocumentInfo(
+  documentType: 'cin' | 'driver_license',
+  documentNumber: string,
+  expiry: string,
+  birthDate?: string | null,
+) {
+  return callRpc<{ changed: boolean }>('driver_set_document_info', {
+    p_document_type: documentType,
+    p_number:        documentNumber,
+    p_expiry:        expiry,
+    p_birth_date:    birthDate ?? null,
+  });
+}
+
+/**
+ * Envoie une face d'un document : fichier dans l'espace prive (dossier du
+ * chauffeur), puis enregistrement de son emplacement dans le registre. Le
+ * document repasse en attente de verification.
+ */
+export async function uploadDocumentFace(
+  driverId: string,
+  documentType: RegistryDocumentType,
+  side: string,
+  fileUri: string,
+  mimeType: string,
+): Promise<{ success?: boolean; error?: string }> {
+  console.log('[FTM-DEBUG] Document - Face upload start', { driverId, documentType, side, mimeType });
+  const read = await readLocalFileBytes(fileUri);
+  if (read.error || !read.bytes) {
+    return { error: read.error ?? 'Le fichier choisi ne peut pas être lu.' };
+  }
+  const extension = mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+  const filePath  = `${driverId}/${documentType}_${side}.${extension}`;
+  const label     = `${REGISTRY_LABELS[documentType]?.fr ?? documentType} (${SIDE_LABELS[side] ?? side})`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('driver-documents')
+    .upload(filePath, read.bytes.buffer as ArrayBuffer, { contentType: mimeType, upsert: true });
+  if (uploadError) {
+    console.log('[FTM-DEBUG] Document - Face upload error', { documentType, side, error: uploadError.message });
+    return { error: `L'envoi de « ${label} » a échoué. Vérifiez votre connexion et réessayez.` };
+  }
+
+  const saved = await callRpc('driver_add_document_file', {
+    p_document_type: documentType,
+    p_side:          side,
+    p_path:          filePath,
+  });
+  if (saved.error) {
+    return { error: `« ${label} » a été envoyé mais n'a pas pu être enregistré. Réessayez. (${saved.error})` };
+  }
+  console.log('[FTM-DEBUG] Document - Face saved', { documentType, side, path: filePath });
+  return { success: true };
+}
+
+/**
+ * Ouvre une piece : lien court cree a l'ouverture (Q28) pour un emplacement
+ * de l'espace prive ; ancien lien complet ouvert tel quel.
+ */
+export async function getDocumentFileLink(file: string): Promise<{ url?: string; error?: string }> {
+  if (/^https?:\/\//.test(file)) return { url: file };
+  const { data, error } = await supabase.storage.from('driver-documents').createSignedUrl(file, 600);
+  if (error || !data?.signedUrl) {
+    console.log('[FTM-DEBUG] Document - Signed link error', { error: error?.message });
+    return { error: "Le document n'a pas pu être ouvert. Réessayez." };
+  }
+  return { url: data.signedUrl };
+}
+
+/** Selfie : appareil photo seulement, camera avant (Q3). */
+export async function pickSelfieFromCamera(): Promise<{ uri: string; mimeType: string; name: string } | null> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) return null;
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes:    ImagePicker.MediaTypeOptions.Images,
+    quality:       0.85,
+    allowsEditing: false,
+    cameraType:    ImagePicker.CameraType.front,
+  });
+  if (result.canceled || !result.assets || result.assets.length === 0) return null;
+  return { uri: result.assets[0].uri, mimeType: 'image/jpeg', name: 'selfie.jpg' };
+}
+
+/** Age en annees a partir d'une date 'YYYY-MM-DD'. */
+export function ageFromBirthDate(birthDate: string | null | undefined): number | null {
+  if (!birthDate) return null;
+  const [y, m, d] = birthDate.slice(0, 10).split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+  return age;
+}

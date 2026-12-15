@@ -2,8 +2,9 @@
 // Fast Trans Maroc — P2 — Step 4
 // Volet 4b-5 / C.1.2 : bouton d'acces a « Mes documents » (remplacer un document
 // refuse ou expire, envoyer les documents d'un nouveau vehicule) pendant l'attente.
+// Lot 2 (etape 2b) : etat des documents lu dans le registre (migrations 097, 098).
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import LogoutButton from '../../../components/LogoutButton';
 import {
   View,
@@ -16,15 +17,17 @@ import { showMessage } from '../../../utils/dialogs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { supabase } from '../../../lib/supabaseClient';
-import { DOCUMENT_LABELS, DocumentType, DOCUMENT_TYPES } from '../../../services/documentService';
+import {
+  getMyDocuments, DriverDocumentsData, RegistryDocumentType, REGISTRY_LABELS,
+} from '../../../services/documentService';
 import { COLORS } from '../../../constants/theme';
 import { requestRouteRefresh } from '../../../navigation/routeRefresh';
 
-type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'expired';
+type ItemState = 'pending' | 'verified' | 'rejected' | 'expired' | 'missing';
 
-interface DocStatus {
-  status:      VerificationStatus;
-  docType:     DocumentType;
+interface DocItem {
+  docType: RegistryDocumentType;
+  state:   ItemState;
 }
 
 type Props = {
@@ -32,53 +35,57 @@ type Props = {
   route:      RouteProp<{ PendingVerification: { driverId: string } }, 'PendingVerification'>;
 };
 
-function statusConfig(s: VerificationStatus) {
+function statusConfig(s: ItemState) {
   switch (s) {
-    case 'verified': return { label: 'Vérifié',    color: '#28A745', icon: '✅' };
-    case 'rejected': return { label: 'Refusé',     color: '#DC3545', icon: '❌' };
-    case 'expired':  return { label: 'Expiré',     color: '#DC3545', icon: '⚠️' };
-    default:         return { label: 'En attente', color: '#F39C12', icon: '🟡' };
+    case 'verified': return { label: 'Vérifié',     color: '#28A745', icon: '✅' };
+    case 'rejected': return { label: 'Refusé',      color: '#DC3545', icon: '❌' };
+    case 'expired':  return { label: 'Expiré',      color: '#DC3545', icon: '⚠️' };
+    case 'missing':  return { label: 'À compléter', color: '#DC3545', icon: '✏️' };
+    default:         return { label: 'En attente',  color: '#F39C12', icon: '🟡' };
   }
+}
+
+// Lot 2 (etape 2b) : etat de chaque document obligatoire, lu dans le registre
+// (un document absent ou dont une face manque est « a completer »).
+function toItems(data: DriverDocumentsData): DocItem[] {
+  return data.required_types.map(t => {
+    const doc = data.documents.find(d => d.document_type === t);
+    if (!doc) return { docType: t, state: 'missing' as ItemState };
+    if (doc.status === 'rejected') return { docType: t, state: 'rejected' as ItemState };
+    if (doc.missing_sides.length > 0) return { docType: t, state: 'missing' as ItemState };
+    return { docType: t, state: doc.status as ItemState };
+  });
 }
 
 export default function PendingVerificationScreen({ navigation, route }: Props) {
   const { driverId } = route.params;
 
-  const [docStatuses, setDocStatuses] = useState<DocStatus[]>([
-    { docType: DOCUMENT_TYPES.DRIVER_LICENSE,       status: 'pending' },
-    { docType: DOCUMENT_TYPES.VEHICLE_REGISTRATION, status: 'pending' },
-    { docType: DOCUMENT_TYPES.INSURANCE,            status: 'pending' },
-    { docType: DOCUMENT_TYPES.TECHNICAL_INSPECTION, status: 'pending' },
-  ]);
+  const [items, setItems] = useState<DocItem[]>([]);
 
-  // Lot 3 (A10) : vrai statut des 4 documents des l'ouverture de l'ecran
-  // (avant : « En attente » affiche jusqu'a la prochaine action de l'admin).
-  useEffect(() => {
-    (async () => {
-      const { data, error } = await supabase
-        .from('drivers')
-        .select('is_verified, driver_license_verified, vehicle_registration_verified, insurance_verified, technical_inspection_verified')
-        .eq('id', driverId)
-        .maybeSingle();
-      if (error || !data) {
-        console.log('[FTM-DEBUG] Driver - Initial verification status error', { driverId, error: error?.message });
-        return;
-      }
-      setDocStatuses([
-        { docType: DOCUMENT_TYPES.DRIVER_LICENSE,       status: (data.driver_license_verified ?? 'pending') as VerificationStatus },
-        { docType: DOCUMENT_TYPES.VEHICLE_REGISTRATION, status: (data.vehicle_registration_verified ?? 'pending') as VerificationStatus },
-        { docType: DOCUMENT_TYPES.INSURANCE,            status: (data.insurance_verified ?? 'pending') as VerificationStatus },
-        { docType: DOCUMENT_TYPES.TECHNICAL_INSPECTION, status: (data.technical_inspection_verified ?? 'pending') as VerificationStatus },
-      ]);
-      if (data.is_verified === true) {
-        showMessage('✅ Dossier validé !', 'Votre compte chauffeur est actif.', () => requestRouteRefresh());
-      }
-    })();
+  const load = useCallback(async () => {
+    const result = await getMyDocuments();
+    if (result.error || !result.data) {
+      console.log('[FTM-DEBUG] Driver - Documents status error', { driverId, error: result.error });
+      return;
+    }
+    setItems(toItems(result.data));
+    if (result.data.is_verified === true) {
+      showMessage('✅ Dossier validé !', 'Votre compte chauffeur est actif.', () => requestRouteRefresh());
+    }
   }, [driverId]);
+
+  // Etat reel des documents a l'ouverture et au retour de « Mes documents »
+  useEffect(() => {
+    load();
+    const unsubscribe = navigation.addListener('focus', load);
+    return unsubscribe;
+  }, [navigation, load]);
 
   useEffect(() => {
     console.log('[FTM-DEBUG] Driver - Subscribing to verification updates', { driverId });
 
+    // Toute mise a jour de la fiche du chauffeur (dont « dossier valide », tenu a
+    // jour par le serveur a chaque validation) : etat relu dans le registre.
     const channel = supabase
       .channel(`driver-verification-${driverId}`)
       .on(
@@ -89,39 +96,14 @@ export default function PendingVerificationScreen({ navigation, route }: Props) 
           table:  'drivers',
           filter: `id=eq.${driverId}`,
         },
-        (payload) => {
-          const n = payload.new as Record<string, unknown>;
-          console.log('[FTM-DEBUG] Driver - Verification status update received', {
-            driverId,
-            newValues: {
-              is_verified:                   n.is_verified,
-              driver_license_verified:       n.driver_license_verified,
-              vehicle_registration_verified: n.vehicle_registration_verified,
-              insurance_verified:            n.insurance_verified,
-              technical_inspection_verified: n.technical_inspection_verified,
-            },
-          });
-
-          setDocStatuses([
-            { docType: DOCUMENT_TYPES.DRIVER_LICENSE,       status: n.driver_license_verified as VerificationStatus },
-            { docType: DOCUMENT_TYPES.VEHICLE_REGISTRATION, status: n.vehicle_registration_verified as VerificationStatus },
-            { docType: DOCUMENT_TYPES.INSURANCE,            status: n.insurance_verified as VerificationStatus },
-            { docType: DOCUMENT_TYPES.TECHNICAL_INSPECTION, status: n.technical_inspection_verified as VerificationStatus },
-          ]);
-
-          if (n.is_verified === true) {
-            // Lot 3 (A10) : bascule vers l'accueil du chauffeur sans redemarrage
-            // (avant : navigation.replace('DriverHome') visait un ecran absent).
-            showMessage('✅ Dossier validé !', 'Votre compte chauffeur est actif.', () =>
-              requestRouteRefresh(),
-            );
-          }
-        }
+        () => { load(); }
       )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [driverId, navigation]);
+  }, [driverId, load]);
+
+  const toComplete = items.some(it => it.state === 'missing' || it.state === 'rejected' || it.state === 'expired');
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -131,15 +113,17 @@ export default function PendingVerificationScreen({ navigation, route }: Props) 
         <View style={[styles.progressFill, { width: '100%' }]} />
       </View>
 
-      <Text style={styles.emoji}>⏳</Text>
-      <Text style={styles.title}>Dossier soumis avec succès !</Text>
-      <Text style={styles.subtitle}>Vérification sous 24–48h ouvrables</Text>
+      <Text style={styles.emoji}>{toComplete ? '✏️' : '⏳'}</Text>
+      <Text style={styles.title}>{toComplete ? 'Des documents sont à compléter' : 'Dossier soumis avec succès !'}</Text>
+      <Text style={styles.subtitle}>
+        {toComplete ? 'Ouvrez « Mes documents » ci-dessous pour les envoyer.' : 'Vérification sous 24–48h ouvrables'}
+      </Text>
 
       <Text style={styles.sectionTitle}>Statut de vos documents</Text>
 
-      {docStatuses.map(({ docType, status }) => {
-        const label  = DOCUMENT_LABELS[docType];
-        const config = statusConfig(status);
+      {items.map(({ docType, state }) => {
+        const label  = REGISTRY_LABELS[docType];
+        const config = statusConfig(state);
         return (
           <View key={docType} style={styles.statusRow}>
             <Text style={styles.docLabel}>{label.icon} {label.fr}</Text>
@@ -163,7 +147,7 @@ export default function PendingVerificationScreen({ navigation, route }: Props) 
         <Text style={styles.docsButtonText}>📄 Mettre à jour mes documents</Text>
       </TouchableOpacity>
       <Text style={styles.docsHint}>
-        Document refusé, expiré, ou changement de véhicule : envoyez ici vos nouveaux documents.
+        Document à compléter, refusé ou expiré, ou changement de véhicule : envoyez ici vos nouveaux documents.
       </Text>
 
       <View style={styles.walletBox}>

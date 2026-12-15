@@ -1,3 +1,10 @@
+// /screens/admin/DocumentReviewScreen.tsx
+// Fast Trans Maroc — verification des documents par l'administrateur.
+// Lot 2, etape 2b (maquette planche B v2) : liste et detail lus dans le
+// registre des documents (migrations 097 et 098). En tete du detail : age
+// calcule et villes d'activite ; puis « Chauffeur » (CIN, permis, selfies)
+// et « Vehicule » (carte grise, assurance, visite technique). Chaque face
+// s'ouvre a part ; selfies : bouton pour comparer avec la CIN (recto).
 import React, { useEffect, useState, useCallback } from 'react';
 import BackButton from '../../components/BackButton';
 import {
@@ -16,58 +23,32 @@ import {
 import { showMessage } from '../../utils/dialogs';
 import { COLORS } from '../../constants/theme';
 import { vehicleCategoryWithIcon } from '../../constants/vehicleCategories';
-import { getPendingDrivers, verifyDocument, rejectDocument } from '../../services/adminService';
+import {
+  getDocumentReviewList, getDriverDocumentsForReview, verifyDocument, rejectDocument, ReviewListItem,
+} from '../../services/adminService';
+import {
+  DriverDocumentsData, RegistryDocument, RegistryDocumentType,
+  REGISTRY_LABELS, SIDE_LABELS, getDocumentFileLink, ageFromBirthDate,
+} from '../../services/documentService';
 import { formatIsoDateFr } from '../../components/DateOnlyField';
 
-type DocumentType = 'driver_license' | 'vehicle_registration' | 'insurance' | 'technical_inspection';
+const DRIVER_TYPES: RegistryDocumentType[] = ['cin', 'driver_license', 'selfies'];
+const VEHICLE_TYPES: RegistryDocumentType[] = ['vehicle_registration', 'insurance', 'technical_inspection'];
+const LIST_ORDER: RegistryDocumentType[] = [...DRIVER_TYPES, ...VEHICLE_TYPES,
+  'vehicle_photos', 'owner_authorization', 'owner_cin'];
 
-interface Driver {
-  id: string;
-  profile_id: string;
-  vehicle_category: string;
-  vehicle_brand: string;
-  vehicle_model: string;
-  license_plate: string;
-  vehicle_capacity_kg?: number | null;
-  driver_license_number: string;
-  driver_license_expiry: string;
-  driver_license_verified: string;
-  driver_license_url: string;
-  vehicle_registration_number: string;
-  vehicle_registration_verified: string;
-  vehicle_registration_url: string;
-  vehicle_registration_expiry: string | null;
-  vehicle_first_service_date: string | null;
-  insurance_number: string;
-  insurance_expiry: string;
-  insurance_verified: string;
-  insurance_url: string;
-  technical_inspection_expiry: string;
-  technical_inspection_verified: string;
-  technical_inspection_url: string;
-  is_verified: boolean;
-  created_at: string;
-  profiles: {
-    id: string;
-    full_name: string;
-    phone_number: string;
-    language_preference: string;
-    is_active: boolean;
-    created_at: string;
-  };
-}
-
-const DOC_LABELS: Record<DocumentType, string> = {
-  driver_license: '🪪 Permis de conduire',
-  vehicle_registration: '📄 Carte grise',
-  insurance: '🛡️ Assurance',
-  technical_inspection: '🔧 Visite technique',
-};
-
-function statusIcon(status: string) {
+function statusIcon(status: string | undefined) {
   if (status === 'verified') return '✅';
   if (status === 'rejected') return '❌';
+  if (!status) return '✏️';
   return '🟡';
+}
+
+function statusLabel(doc: RegistryDocument | undefined) {
+  if (!doc) return 'Pas encore envoyé';
+  if (doc.status === 'verified') return 'Vérifié';
+  if (doc.status === 'rejected') return 'Rejeté';
+  return 'En attente';
 }
 
 // Volet 4b-5 : date a partir de laquelle la visite technique est exigee
@@ -77,56 +58,47 @@ function inspectionRequiredFrom(firstServiceDate: string): string {
   return `${d}/${m}/${Number(y) + 5}`;
 }
 
-function statusLabel(status: string) {
-  if (status === 'verified') return 'Vérifié';
-  if (status === 'rejected') return 'Rejeté';
-  return 'En attente';
+async function openFile(file: string) {
+  const link = await getDocumentFileLink(file);
+  if (link.error || !link.url) {
+    showMessage('Ouverture impossible', link.error ?? "Le document n'a pas pu être ouvert.");
+    return;
+  }
+  Linking.openURL(link.url);
 }
 
 export default function DocumentReviewScreen() {
-  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [drivers, setDrivers] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedDriver, setSelectedDriver] = useState<Driver | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<DriverDocumentsData | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
-  const [rejectTarget, setRejectTarget] = useState<DocumentType | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<RegistryDocumentType | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const loadDrivers = useCallback(async (): Promise<Driver[]> => {
-    const result = await getPendingDrivers();
-    let list: Driver[] = [];
-    if (result.success && result.drivers) {
-      list = result.drivers as Driver[];
-      setDrivers(list);
+  const loadDrivers = useCallback(async () => {
+    const result = await getDocumentReviewList();
+    if (result.error) {
+      showMessage('Erreur', result.error);
+    } else {
+      setDrivers(result.drivers ?? []);
     }
     setLoading(false);
     setRefreshing(false);
-    return list;
   }, []);
 
-  // Volet 4b-5 : rafraichit la fiche ouverte a partir de la liste FRAICHE
-  // (l'ancien code relisait l'ancienne liste : la fiche ne se mettait pas a jour).
-  // Si le chauffeur n'est plus en attente, il sort de la liste : on met a jour
-  // la fiche localement avec le nouveau statut.
-  const refreshSelected = (
-    driver: Driver,
-    list: Driver[],
-    docType: DocumentType,
-    newStatus: 'verified' | 'rejected',
-  ) => {
-    const fresh = list.find(d => d.id === driver.id);
-    if (fresh) {
-      setSelectedDriver(fresh);
+  const loadDetail = useCallback(async (driverId: string) => {
+    setDetailLoading(true);
+    const result = await getDriverDocumentsForReview(driverId);
+    setDetailLoading(false);
+    if (result.error || !result.data) {
+      showMessage('Erreur', result.error ?? 'Documents introuvables.');
       return;
     }
-    const local = { ...driver, [`${docType}_verified`]: newStatus } as Driver;
-    local.is_verified =
-      local.driver_license_verified === 'verified' &&
-      local.vehicle_registration_verified === 'verified' &&
-      local.insurance_verified === 'verified' &&
-      local.technical_inspection_verified === 'verified';
-    setSelectedDriver(local);
-  };
+    setDetail(result.data);
+  }, []);
 
   useEffect(() => { loadDrivers(); }, [loadDrivers]);
 
@@ -135,12 +107,32 @@ export default function DocumentReviewScreen() {
     loadDrivers();
   }, [loadDrivers]);
 
-  const handleVerify = async (driver: Driver, docType: DocumentType) => {
+  const openDriver = (id: string) => {
+    setSelectedId(id);
+    setDetail(null);
+    setRejectTarget(null);
+    setRejectReason('');
+    loadDetail(id);
+  };
+
+  const closeDriver = () => {
+    setSelectedId(null);
+    setDetail(null);
+    setRejectTarget(null);
+    setRejectReason('');
+  };
+
+  // Apres une action : detail et liste relus (le chauffeur peut sortir de la liste)
+  const refreshAll = async (driverId: string) => {
+    await Promise.all([loadDetail(driverId), loadDrivers()]);
+  };
+
+  const handleVerify = async (docType: RegistryDocumentType) => {
+    if (!detail) return;
     setIsProcessing(true);
-    const result = await verifyDocument(driver.id, docType, driver.profile_id);
+    const result = await verifyDocument(detail.driver_id, docType, '');
     if (result.success) {
-      const list = await loadDrivers();
-      refreshSelected(driver, list, docType, 'verified');
+      await refreshAll(detail.driver_id);
     } else {
       showMessage('Erreur', result.error ?? 'Une erreur est survenue');
     }
@@ -148,49 +140,137 @@ export default function DocumentReviewScreen() {
   };
 
   const handleRejectConfirm = async () => {
-    if (!selectedDriver || !rejectTarget || !rejectReason.trim()) {
+    if (!detail || !rejectTarget || !rejectReason.trim()) {
       showMessage('Requis', 'Veuillez saisir un motif de rejet.');
       return;
     }
     setIsProcessing(true);
-    const result = await rejectDocument(selectedDriver.id, rejectTarget, selectedDriver.profile_id, rejectReason.trim());
+    const result = await rejectDocument(detail.driver_id, rejectTarget, '', rejectReason.trim());
     if (result.success) {
-      const rejectedDoc = rejectTarget;
       setRejectTarget(null);
       setRejectReason('');
-      const list = await loadDrivers();
-      refreshSelected(selectedDriver, list, rejectedDoc, 'rejected');
+      await refreshAll(detail.driver_id);
     } else {
       showMessage('Erreur', result.error ?? 'Une erreur est survenue');
     }
     setIsProcessing(false);
   };
 
-  const docs: { key: DocumentType; label: string; verifiedField: string; urlField: string; numberField: string; expiryField: string }[] = [
-    { key: 'driver_license', label: DOC_LABELS.driver_license, verifiedField: 'driver_license_verified', urlField: 'driver_license_url', numberField: 'driver_license_number', expiryField: 'driver_license_expiry' },
-    { key: 'vehicle_registration', label: DOC_LABELS.vehicle_registration, verifiedField: 'vehicle_registration_verified', urlField: 'vehicle_registration_url', numberField: 'vehicle_registration_number', expiryField: 'vehicle_registration_expiry' },
-    { key: 'insurance', label: DOC_LABELS.insurance, verifiedField: 'insurance_verified', urlField: 'insurance_url', numberField: 'insurance_number', expiryField: 'insurance_expiry' },
-    { key: 'technical_inspection', label: DOC_LABELS.technical_inspection, verifiedField: 'technical_inspection_verified', urlField: 'technical_inspection_url', numberField: '', expiryField: 'technical_inspection_expiry' },
-  ];
+  const renderDriverCard = ({ item }: { item: ReviewListItem }) => {
+    const statuses = item.statuses ?? {};
+    const shown = LIST_ORDER.filter(t => statuses[t] !== undefined || DRIVER_TYPES.includes(t) || VEHICLE_TYPES.includes(t));
+    return (
+      <TouchableOpacity style={styles.card} onPress={() => openDriver(item.driver_id)}>
+        <Text style={styles.cardName}>👤 {item.full_name}</Text>
+        <Text style={styles.cardSub}>
+          {item.vehicle_category ? vehicleCategoryWithIcon(item.vehicle_category) : '🚚 Véhicule non indiqué'}
+          {item.license_plate ? ` — ${item.license_plate}` : ''}
+        </Text>
+        <Text style={styles.cardSub}>Inscrit le {new Date(item.created_at).toLocaleDateString('fr-MA')}</Text>
+        {item.activity_cities.length > 0 ? (
+          <Text style={styles.cardSub}>Villes : {item.activity_cities.join(', ')}</Text>
+        ) : null}
+        <View style={styles.docRow}>
+          {shown.map(t => (
+            // Pastille et nom dans deux textes separes : sur certains telephones
+            // Android, la pastille 🟡 faussait la largeur et coupait le dernier mot.
+            <View key={t} style={styles.docBadgeRow}>
+              <Text style={styles.docBadgeIcon}>{statusIcon(statuses[t])}</Text>
+              <Text style={styles.docBadge}> {REGISTRY_LABELS[t].fr}</Text>
+            </View>
+          ))}
+        </View>
+        <Text style={styles.viewDocs}>Voir les documents →</Text>
+      </TouchableOpacity>
+    );
+  };
 
-  const renderDriverCard = ({ item }: { item: Driver }) => (
-    <TouchableOpacity style={styles.card} onPress={() => setSelectedDriver(item)}>
-      <Text style={styles.cardName}>👤 {item.profiles?.full_name}</Text>
-      <Text style={styles.cardSub}>{vehicleCategoryWithIcon(item.vehicle_category)} — {item.license_plate}</Text>
-      <Text style={styles.cardSub}>Inscrit le {new Date(item.created_at).toLocaleDateString('fr-MA')}</Text>
-      <View style={styles.docRow}>
-        {docs.map(d => (
-          // Pastille et nom dans deux textes separes : sur certains telephones
-          // Android, la pastille 🟡 faussait la largeur et coupait le dernier mot.
-          <View key={d.key} style={styles.docBadgeRow}>
-            <Text style={styles.docBadgeIcon}>{statusIcon((item as any)[d.verifiedField])}</Text>
-            <Text style={styles.docBadge}> {d.label.replace(/^\S+\s+/, '')}</Text>
+  const renderDocument = (t: RegistryDocumentType) => {
+    if (!detail) return null;
+    const doc = detail.documents.find(d => d.document_type === t);
+    const label = REGISTRY_LABELS[t];
+    const cinRecto = detail.documents.find(d => d.document_type === 'cin')?.files.find(f => f.side === 'recto');
+    const firstService = detail.documents.find(d => d.document_type === 'vehicle_registration')?.first_service_date;
+    return (
+      <View key={t} style={styles.docSection}>
+        <Text style={styles.docSectionTitle}>── {label.icon} {label.fr} ──</Text>
+        <Text style={styles.docStatus}>{statusIcon(doc?.status)} {statusLabel(doc)}</Text>
+        {doc?.status === 'rejected' && doc.rejection_reason ? (
+          <Text style={styles.reason}>Raison : {doc.rejection_reason}</Text>
+        ) : null}
+        {doc && doc.missing_sides.length > 0 ? (
+          <Text style={styles.missing}>
+            À compléter par le chauffeur : {doc.missing_sides.map(s => SIDE_LABELS[s] ?? s).join(', ')}
+          </Text>
+        ) : null}
+        {doc?.document_number ? <Text style={styles.docInfo}>N° : {doc.document_number}</Text> : null}
+        {doc?.expiry_date ? <Text style={styles.docInfo}>Expire : {formatIsoDateFr(doc.expiry_date)}</Text> : null}
+        {t === 'vehicle_registration' && doc?.first_service_date ? (
+          <Text style={styles.docInfo}>1re mise en circulation : {formatIsoDateFr(doc.first_service_date)}</Text>
+        ) : null}
+        {t === 'technical_inspection' && firstService ? (
+          <Text style={styles.docHint}>
+            Véhicule mis en circulation le {formatIsoDateFr(firstService)} → visite technique exigée à partir du {inspectionRequiredFrom(firstService)}
+          </Text>
+        ) : null}
+        {t === 'selfies' ? (
+          <Text style={styles.docHint}>Comparez les visages avec la photo de la CIN.</Text>
+        ) : null}
+
+        <View style={styles.faceButtons}>
+          {(doc?.files ?? []).map(f => (
+            <TouchableOpacity key={f.side} style={styles.faceBtn} onPress={() => openFile(f.file)}>
+              <Text style={styles.faceBtnText}>
+                🔍 {f.side === 'unique' && t === 'driver_license' ? 'Ancienne photo' : (SIDE_LABELS[f.side] ?? f.side)}
+              </Text>
+            </TouchableOpacity>
+          ))}
+          {t === 'selfies' && cinRecto ? (
+            <TouchableOpacity style={styles.faceBtn} onPress={() => openFile(cinRecto.file)}>
+              <Text style={styles.faceBtnText}>🔍 CIN recto</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {doc?.status === 'pending' && (
+          <View style={styles.actionRow}>
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.validateBtn]}
+              onPress={() => handleVerify(t)}
+              disabled={isProcessing}
+            >
+              <Text style={styles.actionBtnText}>✅ Valider</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.rejectBtn]}
+              onPress={() => setRejectTarget(t)}
+              disabled={isProcessing}
+            >
+              <Text style={styles.actionBtnText}>❌ Rejeter</Text>
+            </TouchableOpacity>
           </View>
-        ))}
+        )}
+        {rejectTarget === t && (
+          <View style={styles.rejectForm}>
+            <TextInput
+              style={styles.rejectInput}
+              placeholder="Ex: Document illisible"
+              value={rejectReason}
+              onChangeText={setRejectReason}
+              multiline
+            />
+            <TouchableOpacity
+              style={styles.confirmRejectBtn}
+              onPress={handleRejectConfirm}
+              disabled={isProcessing}
+            >
+              <Text style={styles.confirmRejectText}>Confirmer le rejet</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
-      <Text style={styles.viewDocs}>Voir les documents →</Text>
-    </TouchableOpacity>
-  );
+    );
+  };
 
   if (loading) {
     return (
@@ -200,12 +280,14 @@ export default function DocumentReviewScreen() {
     );
   }
 
+  const age = ageFromBirthDate(detail?.birth_date);
+
   return (
     <View style={styles.container}>
       <BackButton />
       <FlatList
         data={drivers}
-        keyExtractor={item => item.id}
+        keyExtractor={item => item.driver_id}
         renderItem={renderDriverCard}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListHeaderComponent={
@@ -216,96 +298,48 @@ export default function DocumentReviewScreen() {
         }
       />
 
-      <Modal visible={!!selectedDriver} animationType="slide" onRequestClose={() => setSelectedDriver(null)}>
-        {selectedDriver && (
-          <ScrollView style={styles.modal}>
-            <TouchableOpacity onPress={() => setSelectedDriver(null)} style={styles.closeBtn}>
-              <Text style={styles.closeBtnText}>✕ Fermer</Text>
-            </TouchableOpacity>
-            <Text style={styles.modalName}>👤 {selectedDriver.profiles?.full_name}</Text>
-            <Text style={styles.modalSub}>📞 {selectedDriver.profiles?.phone_number}</Text>
-            <Text style={styles.modalSub}>{vehicleCategoryWithIcon(selectedDriver.vehicle_category)} | {selectedDriver.vehicle_brand} {selectedDriver.vehicle_model}</Text>
-            <Text style={styles.modalSub}>Plaque : {selectedDriver.license_plate}</Text>
-            {selectedDriver.vehicle_capacity_kg ? (
-              <Text style={styles.modalSub}>Capacité utile : {selectedDriver.vehicle_capacity_kg} kg</Text>
-            ) : null}
-            <Text style={styles.docHint}>
-              ⚠️ Avant de valider : vérifiez que la plaque {selectedDriver.license_plate} figure sur la carte grise, l'assurance et la visite technique, et que la catégorie correspond à la carte grise.
-            </Text>
+      <Modal visible={!!selectedId} animationType="slide" onRequestClose={closeDriver}>
+        <ScrollView style={styles.modal}>
+          <TouchableOpacity onPress={closeDriver} style={styles.closeBtn}>
+            <Text style={styles.closeBtnText}>✕ Fermer</Text>
+          </TouchableOpacity>
+          {detailLoading && !detail ? <ActivityIndicator color={COLORS.primary} /> : null}
+          {detail ? (
+            <>
+              <Text style={styles.modalName}>👤 {detail.full_name}</Text>
+              <Text style={styles.modalSub}>📞 {detail.phone_number}</Text>
+              <Text style={styles.modalSub}>
+                {detail.birth_date ? `Né(e) le ${formatIsoDateFr(detail.birth_date)} (${age} ans)` : 'Date de naissance non indiquée'}
+                {detail.activity_cities.length > 0 ? `  ·  Villes : ${detail.activity_cities.join(', ')}` : ''}
+              </Text>
+              <Text style={styles.modalSub}>
+                {detail.vehicle_category ? vehicleCategoryWithIcon(detail.vehicle_category) : '🚚 Véhicule non indiqué'}
+                {detail.vehicle_brand || detail.vehicle_model ? ` | ${[detail.vehicle_brand, detail.vehicle_model].filter(Boolean).join(' ')}` : ''}
+              </Text>
+              {detail.license_plate ? <Text style={styles.modalSub}>Plaque : {detail.license_plate}</Text> : null}
+              {detail.vehicle_capacity_kg ? (
+                <Text style={styles.modalSub}>Capacité utile : {detail.vehicle_capacity_kg} kg</Text>
+              ) : null}
+              {detail.license_plate ? (
+                <Text style={styles.docHint}>
+                  ⚠️ Avant de valider : vérifiez que la plaque {detail.license_plate} figure sur la carte grise, l'assurance et la visite technique, et que la catégorie correspond à la carte grise.
+                </Text>
+              ) : null}
 
-            {selectedDriver.is_verified && (
-              <View style={styles.verifiedBanner}>
-                <Text style={styles.verifiedBannerText}>✅ Dossier complet validé !</Text>
-              </View>
-            )}
-
-            {docs.map(doc => {
-              const status: string = (selectedDriver as any)[doc.verifiedField] ?? 'pending';
-              const url: string = (selectedDriver as any)[doc.urlField] ?? '';
-              const number: string = doc.numberField ? (selectedDriver as any)[doc.numberField] : '';
-              const expiry: string = doc.expiryField ? (selectedDriver as any)[doc.expiryField] : '';
-              return (
-                <View key={doc.key} style={styles.docSection}>
-                  <Text style={styles.docSectionTitle}>── {doc.label} ──</Text>
-                  <Text style={styles.docStatus}>{statusIcon(status)} {statusLabel(status)}</Text>
-                  {number ? <Text style={styles.docInfo}>N° : {number}</Text> : null}
-                  {expiry ? <Text style={styles.docInfo}>Expire : {formatIsoDateFr(expiry)}</Text> : null}
-                  {doc.key === 'vehicle_registration' && selectedDriver.vehicle_first_service_date ? (
-                    <Text style={styles.docInfo}>
-                      1re mise en circulation : {formatIsoDateFr(selectedDriver.vehicle_first_service_date)}
-                    </Text>
-                  ) : null}
-                  {doc.key === 'technical_inspection' && selectedDriver.vehicle_first_service_date ? (
-                    <Text style={styles.docHint}>
-                      Véhicule mis en circulation le {formatIsoDateFr(selectedDriver.vehicle_first_service_date)} → visite technique exigée à partir du {inspectionRequiredFrom(selectedDriver.vehicle_first_service_date)}
-                    </Text>
-                  ) : null}
-                  {url ? (
-                    <TouchableOpacity onPress={() => Linking.openURL(url)}>
-                      <Text style={styles.viewDocBtn}>🔍 Voir le document</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                  {status === 'pending' && (
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity
-                        style={[styles.actionBtn, styles.validateBtn]}
-                        onPress={() => handleVerify(selectedDriver, doc.key)}
-                        disabled={isProcessing}
-                      >
-                        <Text style={styles.actionBtnText}>✅ Valider</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.actionBtn, styles.rejectBtn]}
-                        onPress={() => setRejectTarget(doc.key)}
-                        disabled={isProcessing}
-                      >
-                        <Text style={styles.actionBtnText}>❌ Rejeter</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                  {rejectTarget === doc.key && (
-                    <View style={styles.rejectForm}>
-                      <TextInput
-                        style={styles.rejectInput}
-                        placeholder="Ex: Document illisible"
-                        value={rejectReason}
-                        onChangeText={setRejectReason}
-                        multiline
-                      />
-                      <TouchableOpacity
-                        style={styles.confirmRejectBtn}
-                        onPress={handleRejectConfirm}
-                        disabled={isProcessing}
-                      >
-                        <Text style={styles.confirmRejectText}>Confirmer le rejet</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
+              {detail.is_verified && (
+                <View style={styles.verifiedBanner}>
+                  <Text style={styles.verifiedBannerText}>✅ Dossier complet validé !</Text>
                 </View>
-              );
-            })}
-          </ScrollView>
-        )}
+              )}
+
+              <Text style={styles.partTitle}>👤 Chauffeur</Text>
+              {DRIVER_TYPES.map(renderDocument)}
+              <Text style={styles.partTitle}>🚚 Véhicule</Text>
+              {VEHICLE_TYPES.map(renderDocument)}
+              <View style={{ height: 30 }} />
+            </>
+          ) : null}
+        </ScrollView>
       </Modal>
     </View>
   );
@@ -364,6 +398,18 @@ const styles = StyleSheet.create({
   docStatus: { fontSize: 13, color: '#555', marginBottom: 4 },
   docInfo: { fontSize: 13, color: '#444', marginBottom: 2 },
   docHint: { fontSize: 12, color: '#555', fontStyle: 'italic', marginTop: 2, marginBottom: 2 },
+  reason: { fontSize: 13, color: '#DC3545', fontWeight: '600', marginBottom: 4 },
+  missing: { fontSize: 13, color: '#B45309', marginBottom: 4 },
+  partTitle: {
+    fontSize: 16, fontWeight: '700', color: COLORS.primary, marginTop: 16,
+    paddingBottom: 4, borderBottomWidth: 2, borderBottomColor: COLORS.primary,
+  },
+  faceButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  faceBtn: {
+    borderWidth: 1, borderColor: COLORS.primary, borderRadius: 8,
+    paddingVertical: 6, paddingHorizontal: 10,
+  },
+  faceBtnText: { color: COLORS.primary, fontWeight: '600', fontSize: 13 },
   viewDocBtn: { color: COLORS.primary, fontWeight: '600', fontSize: 13, marginTop: 6 },
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
   actionBtn: {

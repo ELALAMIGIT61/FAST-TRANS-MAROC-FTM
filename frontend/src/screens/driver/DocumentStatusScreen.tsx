@@ -25,7 +25,9 @@ import {
   uploadDocument, saveDocumentReplacement,
   pickDocument, pickImageFromCamera,
   saveVehicleChange, VehicleChangeInput, VehicleCategoryCode,
+  PHOTO_QUALITY_NOTE, DOCUMENTS_PURPOSE_NOTE,
 } from '../../services/documentService';
+import PersonalDocumentsSection from '../../components/driver/PersonalDocumentsSection';
 import DateOnlyField, { todayIsoDate, formatIsoDateFr } from '../../components/DateOnlyField';
 import { COLORS } from '../../constants/theme';
 import {
@@ -155,14 +157,8 @@ export default function DocumentStatusScreen({ navigation }: Props) {
       license_plate:       driver.license_plate as string,
       vehicle_capacity_kg: (driver.vehicle_capacity_kg as number) ?? null,
     });
+    // Lot 2 (etape 2b) : le permis est affiche dans la partie « Moi » (registre)
     setDocs([
-      {
-        docType: DOCUMENT_TYPES.DRIVER_LICENSE,
-        number:  driver.driver_license_number as string,
-        expiry:  driver.driver_license_expiry as string,
-        status:  driver.driver_license_verified as VerificationStatus,
-        url:     driver.driver_license_url as string,
-      },
       {
         docType:          DOCUMENT_TYPES.VEHICLE_REGISTRATION,
         number:           driver.vehicle_registration_number as string,
@@ -382,10 +378,17 @@ export default function DocumentStatusScreen({ navigation }: Props) {
       ) : null}
       <Text style={styles.title}>Mes documents</Text>
 
+      {/* Lot 2 (etape 2b) : mentions Q8 et Q11, puis partie « Moi » (registre) */}
+      <Text style={styles.photoNote}>{PHOTO_QUALITY_NOTE}</Text>
+      <Text style={styles.purposeNote}>{DOCUMENTS_PURPOSE_NOTE}</Text>
+      <PersonalDocumentsSection onChanged={loadDriver} />
+
+      <Text style={styles.sectionTitle}>🚚 Mon véhicule</Text>
+
       {vehicle ? (
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>🚐 Mon véhicule</Text>
+            <Text style={styles.cardTitle}>🚐 Véhicule</Text>
           </View>
           <Text style={styles.detail}>Catégorie : {categoryLabel(vehicle.vehicle_category)}</Text>
           {vehicle.vehicle_brand || vehicle.vehicle_model ? (
@@ -604,6 +607,18 @@ const styles = StyleSheet.create({
   backBtn:      { alignSelf: 'flex-start', paddingVertical: 6, marginBottom: 8 },
   backBtnText:  { color: COLORS.primary, fontWeight: '600', fontSize: 15 },
   title:        { fontSize: 22, fontWeight: '700', marginBottom: 20, color: '#1A1A2E' },
+  photoNote:    {
+    backgroundColor: '#FFF8E1', borderWidth: 1, borderColor: '#F5C04A', borderRadius: 10,
+    padding: 10, fontSize: 13, color: '#6B4E00', marginBottom: 8,
+  },
+  purposeNote:  {
+    backgroundColor: '#E7F1FF', borderWidth: 1, borderColor: '#B6D4FE', borderRadius: 10,
+    padding: 10, fontSize: 13, color: '#084298', marginBottom: 14,
+  },
+  sectionTitle: {
+    fontSize: 17, fontWeight: '700', color: COLORS.primary, marginTop: 4, marginBottom: 10,
+    paddingBottom: 4, borderBottomWidth: 2, borderBottomColor: COLORS.primary,
+  },
   card:         {
     borderWidth: 1, borderColor: '#E0E0E0', borderRadius: 12,
     padding: 16, marginBottom: 14, backgroundColor: '#FAFAFA',

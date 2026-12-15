@@ -1,7 +1,8 @@
 import { supabase } from '../lib/supabaseClient';
 import { cleanServerMessage } from './settingsService';
 
-type DocumentType = 'driver_license' | 'vehicle_registration' | 'insurance' | 'technical_inspection';
+// Lot 2 (etape 2b) : tous les documents du registre (CIN, selfies, permis, vehicule...)
+type DocumentType = string;
 
 export async function getPendingDrivers() {
   console.log('[FTM-DEBUG] Admin - Fetching pending drivers');
@@ -305,4 +306,40 @@ export async function adminTopupDriverWallet(driverId: string, amount: number, a
   }
 
   return result;
+}
+
+// =============================================================================
+// Lot 2, etape 2b (migrations 097 et 098) : verification a partir du registre
+// =============================================================================
+
+export interface ReviewListItem {
+  driver_id:        string;
+  profile_id:       string;
+  full_name:        string | null;
+  phone_number:     string | null;
+  vehicle_category: string | null;
+  license_plate:    string | null;
+  created_at:       string;
+  activity_cities:  string[];
+  statuses:         Record<string, string> | null;
+}
+
+/** Chauffeurs ayant au moins un document en attente (les plus anciens d'abord). */
+export async function getDocumentReviewList(): Promise<{ drivers?: ReviewListItem[]; error?: string }> {
+  const { data, error } = await supabase.rpc('admin_document_review_list');
+  if (error) {
+    console.log('[FTM-DEBUG] Admin - Review list error', { error: error.message });
+    return { error: cleanServerMessage(error.message) };
+  }
+  return { drivers: (data ?? []) as ReviewListItem[] };
+}
+
+/** Detail des documents d'un chauffeur (meme contenu que « Mes documents »). */
+export async function getDriverDocumentsForReview(driverId: string) {
+  const { data, error } = await supabase.rpc('admin_driver_documents', { p_driver_id: driverId });
+  if (error) {
+    console.log('[FTM-DEBUG] Admin - Driver documents error', { error: error.message });
+    return { error: cleanServerMessage(error.message) };
+  }
+  return { data: data as import('./documentService').DriverDocumentsData };
 }
