@@ -3,6 +3,7 @@
 // Volet 4b-5 / C.1.2 : bouton d'acces a « Mes documents » (remplacer un document
 // refuse ou expire, envoyer les documents d'un nouveau vehicule) pendant l'attente.
 // Lot 2 (etape 2b) : etat des documents lu dans le registre (migrations 097, 098).
+// Lot 2 (etape 2c) : plus de « Étape 4 sur 4 » (ecran aussi montre a un chauffeur deja inscrit).
 
 import React, { useCallback, useEffect, useState } from 'react';
 import LogoutButton from '../../../components/LogoutButton';
@@ -108,10 +109,6 @@ export default function PendingVerificationScreen({ navigation, route }: Props) 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <LogoutButton />
-      <Text style={styles.step}>Étape 4 sur 4</Text>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: '100%' }]} />
-      </View>
 
       <Text style={styles.emoji}>{toComplete ? '✏️' : '⏳'}</Text>
       <Text style={styles.title}>{toComplete ? 'Des documents sont à compléter' : 'Dossier soumis avec succès !'}</Text>

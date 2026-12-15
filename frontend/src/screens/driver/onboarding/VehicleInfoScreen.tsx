@@ -1,8 +1,11 @@
 // /screens/driver/onboarding/VehicleInfoScreen.tsx
 // Fast Trans Maroc — P2 — Step 1
+// Lot 2, etape 2c : devient l'etape 3 sur 5 de l'inscription (apres « Vous » et
+// « Vos pieces ») ; la fiche du chauffeur existe deja (creee a l'etape « Vous »).
 
 import React, { useState, useEffect } from 'react';
-import LogoutButton from '../../../components/LogoutButton';
+import BackButton from '../../../components/BackButton';
+import StepProgress from '../../../components/driver/StepProgress';
 import {
   View, Text, TextInput, TouchableOpacity,
   ScrollView, StyleSheet, ActivityIndicator,
@@ -154,11 +157,8 @@ export default function VehicleInfoScreen({ navigation }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <LogoutButton />
-      <Text style={styles.step}>Étape 1 sur 4</Text>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: '25%' }]} />
-      </View>
+      <BackButton />
+      <StepProgress step={3} />
 
       <Text style={styles.title}>Votre véhicule</Text>
 

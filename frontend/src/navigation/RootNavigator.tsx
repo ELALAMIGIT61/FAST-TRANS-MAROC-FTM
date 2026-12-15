@@ -34,6 +34,7 @@ import WalletDashboardScreen from "../screens/driver/WalletDashboardScreen";
 import WalletTopupScreen from "../screens/driver/WalletTopupScreen";
 import TransactionHistoryScreen from "../screens/driver/TransactionHistoryScreen";
 import DocumentStatusScreen from "../screens/driver/DocumentStatusScreen";
+import DriverRegistrationScreen from "../screens/driver/onboarding/DriverRegistrationScreen";
 import VehicleInfoScreen from "../screens/driver/onboarding/VehicleInfoScreen";
 import LegalDocumentsScreen from "../screens/driver/onboarding/LegalDocumentsScreen";
 import DocumentUploadScreen from "../screens/driver/onboarding/DocumentUploadScreen";
@@ -85,6 +86,7 @@ export type DriverStackParamList = {
 };
 
 export type DriverOnboardingStackParamList = {
+  DriverRegistration: undefined;
   VehicleInfo: undefined;
   LegalDocuments: { driverId: string };
   DocumentUpload: { driverId: string };
@@ -139,6 +141,8 @@ function ClientNavigator({ clientProfileId }: { clientProfileId: string }) {
 function DriverOnboardingNavigator() {
   return (
     <DriverOnboardingStack.Navigator screenOptions={{ headerShown: false }}>
+      {/* Lot 2, etape 2c : inscription « la personne d'abord » (etapes 1 et 2 sur 5) */}
+      <DriverOnboardingStack.Screen name="DriverRegistration" component={DriverRegistrationScreen as any} />
       <DriverOnboardingStack.Screen name="VehicleInfo" component={VehicleInfoScreen as any} />
       <DriverOnboardingStack.Screen name="LegalDocuments" component={LegalDocumentsScreen as any} />
       <DriverOnboardingStack.Screen name="DocumentUpload" component={DocumentUploadScreen as any} />
@@ -294,13 +298,14 @@ async function initializeApp(): Promise<{ route: AppRoute; driverId?: string; ve
     case "driver": {
         const { data: driver } = await supabase
           .from("drivers")
-          .select("id, vehicle_category, is_verified, driver_license_number, driver_license_url, vehicle_registration_url, insurance_url, technical_inspection_url")
+          .select("id, vehicle_category, is_verified, vehicle_registration_url, insurance_url, technical_inspection_url")
           .eq("profile_id", profile.id)
           .single();
+        // Lot 2, etape 2c : la fiche existe des l'etape « Vous » ; l'inscription
+        // n'est finie qu'avec le vehicule et ses pieces (le permis est au registre).
         if (!driver) return { route: "DriverOnboardingStack" };
-        if (!driver.driver_license_number) return { route: "DriverOnboardingStack" };
-        if (!driver.driver_license_url &&
-            !driver.vehicle_registration_url &&
+        if (!driver.vehicle_category) return { route: "DriverOnboardingStack" };
+        if (!driver.vehicle_registration_url &&
             !driver.insurance_url &&
             !driver.technical_inspection_url) return { route: "DriverOnboardingStack" };
         if (!driver.is_verified) return { route: "DriverPendingStack", driverId: driver.id };

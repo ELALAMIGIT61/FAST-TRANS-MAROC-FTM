@@ -447,6 +447,44 @@ async function callRpc<T>(name: string, args?: Record<string, unknown>): Promise
   return { data: data as T };
 }
 
+/**
+ * Etape 2c : commence l'inscription (fiche du chauffeur creee si besoin, sans
+ * vehicule ; Q25). Renvoie l'identifiant de la fiche.
+ */
+export function startDriverRegistration() {
+  return callRpc<string>('driver_start_registration');
+}
+
+/**
+ * Etape 2c, « Papiers du vehicule » : numero de la carte grise (la plaque),
+ * police et expiration de l'assurance, expiration de la visite technique.
+ * Ecrits dans la fiche du chauffeur, recopiee dans le registre (comme avant ;
+ * le permis n'est plus demande ici : il est saisi a l'etape « Vous »). Les
+ * rappels d'expiration sont recalcules par le serveur.
+ */
+export async function saveVehicleDocumentsInfo(
+  driverId: string,
+  info: {
+    vehicle_registration_number: string;
+    insurance_number:            string;
+    insurance_expiry:            string;
+    technical_inspection_expiry: string;
+  },
+): Promise<{ success?: boolean; error?: string }> {
+  // Une ecriture bloquee par RLS echoue en silence (0 ligne) : verifiee.
+  const { data, error } = await supabase.from('drivers').update(info).eq('id', driverId).select('id');
+  if (error) {
+    console.log('[FTM-DEBUG] Document - Vehicle papers save error', { driverId, error: error.message });
+    return { error: cleanServerMessage(error.message) };
+  }
+  if (!data || data.length !== 1) {
+    console.log('[FTM-DEBUG] Document - Vehicle papers: no row updated', { driverId });
+    return { error: "Les papiers du véhicule n'ont pas pu être enregistrés. Réessayez." };
+  }
+  console.log('[FTM-DEBUG] Document - Vehicle papers saved', { driverId });
+  return { success: true };
+}
+
 /** Documents du chauffeur connecte (registre). */
 export function getMyDocuments() {
   return callRpc<DriverDocumentsData>('my_driver_documents');

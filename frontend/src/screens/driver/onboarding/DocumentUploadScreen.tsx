@@ -1,8 +1,11 @@
 // /screens/driver/onboarding/DocumentUploadScreen.tsx
 // Fast Trans Maroc — P2 — Step 3
+// Lot 2, etape 2c : « Pieces du vehicule », etape 5 sur 5 ; le permis (recto et
+// verso) est envoye a l'etape « Vos pieces » et n'est plus demande ici.
 
 import React, { useState } from 'react';
 import BackButton from '../../../components/BackButton';
+import StepProgress from '../../../components/driver/StepProgress';
 import {
   View, Text, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator,
@@ -18,10 +21,15 @@ import {
 import { COLORS } from '../../../constants/theme';
 
 type UploadStatusValue = { status: 'idle' | 'uploading' | 'done' | 'error'; url: string | null };
-type UploadStatusMap   = Record<DocumentType, UploadStatusValue>;
+type VehicleDocumentType = Exclude<DocumentType, 'driver_license'>;
+type UploadStatusMap   = Record<VehicleDocumentType, UploadStatusValue>;
+
+// Etape 2c : documents du vehicule seulement
+const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
+  DOCUMENT_TYPES.VEHICLE_REGISTRATION, DOCUMENT_TYPES.INSURANCE, DOCUMENT_TYPES.TECHNICAL_INSPECTION,
+];
 
 const INITIAL_UPLOAD_STATUS: UploadStatusMap = {
-  driver_license:       { status: 'idle', url: null },
   vehicle_registration: { status: 'idle', url: null },
   insurance:            { status: 'idle', url: null },
   technical_inspection: { status: 'idle', url: null },
@@ -40,7 +48,7 @@ export default function DocumentUploadScreen({ navigation, route }: Props) {
   const { driverId } = route.params;
   const [uploadStatus, setUploadStatus] = useState<UploadStatusMap>(INITIAL_UPLOAD_STATUS);
 
-  async function handlePick(docType: DocumentType, fromCamera: boolean) {
+  async function handlePick(docType: VehicleDocumentType, fromCamera: boolean) {
     console.log('[FTM-DEBUG] Document - Pick initiated', { driverId, docType });
 
     const picked = fromCamera ? await pickImageFromCamera() : await pickDocument();
@@ -98,16 +106,12 @@ export default function DocumentUploadScreen({ navigation, route }: Props) {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <BackButton />
-      <Text style={styles.step}>Étape 3 sur 4</Text>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: '75%' }]} />
-      </View>
+      <StepProgress step={5} />
 
-      <Text style={styles.title}>Envoyez vos documents</Text>
+      <Text style={styles.title}>Pièces du véhicule</Text>
       <Text style={styles.subtitle}>Format : Photo ou PDF (5 MB max)</Text>
 
-      {(Object.keys(DOCUMENT_TYPES) as Array<keyof typeof DOCUMENT_TYPES>).map(key => {
-        const docType = DOCUMENT_TYPES[key];
+      {VEHICLE_DOCUMENT_TYPES.map(docType => {
         const label   = DOCUMENT_LABELS[docType];
         const st      = uploadStatus[docType];
 
@@ -144,7 +148,7 @@ export default function DocumentUploadScreen({ navigation, route }: Props) {
         onPress={() => navigation.navigate('PendingVerification', { driverId })}
         disabled={!allDocumentsUploaded(uploadStatus)}
       >
-        <Text style={styles.buttonText}>Soumettre ma demande</Text>
+        <Text style={styles.buttonText}>Envoyer pour vérification</Text>
       </TouchableOpacity>
     </ScrollView>
   );

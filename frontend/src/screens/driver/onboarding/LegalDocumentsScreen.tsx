@@ -2,9 +2,12 @@
 // Fast Trans Maroc — P2 — Step 2
 // Volet 4b-5 : dates de la carte grise (expiration + 1re mise en circulation),
 // saisie des dates sans decalage de fuseau (DateOnlyField), NB visite technique.
+// Lot 2, etape 2c : « Papiers du vehicule », etape 4 sur 5 ; le permis est saisi
+// a l'etape « Vous » (registre) et n'est plus demande ici.
 
 import React, { useEffect, useState } from 'react';
 import BackButton from '../../../components/BackButton';
+import StepProgress from '../../../components/driver/StepProgress';
 import {
   View,
   Text,
@@ -17,9 +20,8 @@ import {
 import { showMessage } from '../../../utils/dialogs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
-import { saveDriverDocuments } from '../../../services/driverService';
 import { supabase } from '../../../lib/supabaseClient';
-import { saveRegistrationDates } from '../../../services/documentService';
+import { saveRegistrationDates, saveVehicleDocumentsInfo } from '../../../services/documentService';
 import DateOnlyField, { todayIsoDate } from '../../../components/DateOnlyField';
 import { COLORS } from '../../../constants/theme';
 
@@ -57,8 +59,6 @@ function validatePastDate(value: string | null): string | null {
 export default function LegalDocumentsScreen({ navigation, route }: Props) {
   const { driverId } = route.params;
 
-  const [licenseNumber,    setLicenseNumber]    = useState('');
-  const [licenseExpiry,    setLicenseExpiry]    = useState<string | null>(null);
   // Lot 3 (A9) : le numero de la carte grise est la plaque saisie a l'etape
   // « Vehicule » (avant : saisie une seconde fois ici, avec un risque d'ecart).
   const [regNumber,        setRegNumber]        = useState('');
@@ -86,18 +86,16 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
 
   const today = todayIsoDate();
 
-  const licenseExpiryError   = validateExpiryDate(licenseExpiry,   'Le permis de conduire');
   const regExpiryError       = validateExpiryDate(regExpiry,       'La carte grise');
   const firstServiceError    = validatePastDate(firstServiceDate);
   const insuranceExpiryError = validateExpiryDate(insuranceExpiry, "L'assurance");
   const techExpiryError      = validateExpiryDate(techExpiry,      'La visite technique');
 
   const hasErrors = Boolean(
-    licenseExpiryError || regExpiryError || firstServiceError ||
+    regExpiryError || firstServiceError ||
     insuranceExpiryError || techExpiryError
   );
   const isFormValid =
-    licenseNumber.trim() && licenseExpiry &&
     regNumber.trim() && regExpiry && firstServiceDate &&
     insuranceNumber.trim() && insuranceExpiry &&
     techExpiry && !hasErrors;
@@ -106,9 +104,7 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
     if (!isFormValid) return;
     setIsLoading(true);
 
-    const result = await saveDriverDocuments(driverId, {
-      driver_license_number:       licenseNumber.trim(),
-      driver_license_expiry:       licenseExpiry!,
+    const result = await saveVehicleDocumentsInfo(driverId, {
       vehicle_registration_number: regNumber.trim(),
       insurance_number:            insuranceNumber.trim(),
       insurance_expiry:            insuranceExpiry!,
@@ -136,27 +132,9 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <BackButton />
-      <Text style={styles.step}>Étape 2 sur 4</Text>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: '50%' }]} />
-      </View>
+      <StepProgress step={4} />
 
-      <Text style={styles.title}>Documents légaux</Text>
-
-      <Text style={styles.sectionTitle}>🪪 Permis de conduire</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Numéro de permis"
-        value={licenseNumber}
-        onChangeText={setLicenseNumber}
-      />
-      <DateOnlyField
-        label="Date d'expiration"
-        value={licenseExpiry}
-        onChange={setLicenseExpiry}
-        minDate={today}
-        error={licenseExpiryError}
-      />
+      <Text style={styles.title}>Papiers du véhicule</Text>
 
       <Text style={styles.sectionTitle}>📄 Carte grise</Text>
       <Text style={styles.input}>
