@@ -28,14 +28,16 @@ import {
 } from '../../services/adminService';
 import {
   DriverDocumentsData, RegistryDocument, RegistryDocumentType,
-  REGISTRY_LABELS, SIDE_LABELS, getDocumentFileLink, ageFromBirthDate,
+  REGISTRY_LABELS, getDocumentFileLink, ageFromBirthDate,
+  sideLabel, orderedFiles, VEHICLE_DOCUMENT_TYPES, OWNER_DOCUMENT_TYPES, addYearIso,
 } from '../../services/documentService';
 import { formatIsoDateFr } from '../../components/DateOnlyField';
 
 const DRIVER_TYPES: RegistryDocumentType[] = ['cin', 'driver_license', 'selfies'];
-const VEHICLE_TYPES: RegistryDocumentType[] = ['vehicle_registration', 'insurance', 'technical_inspection'];
-const LIST_ORDER: RegistryDocumentType[] = [...DRIVER_TYPES, ...VEHICLE_TYPES,
-  'vehicle_photos', 'owner_authorization', 'owner_cin'];
+// Lot 3 (etape 3b) : vehicule = carte grise, assurance, visite technique, photos ;
+// procuration et CIN du proprietaire si le chauffeur n'est pas le proprietaire.
+const VEHICLE_TYPES: RegistryDocumentType[] = VEHICLE_DOCUMENT_TYPES;
+const LIST_ORDER: RegistryDocumentType[] = [...DRIVER_TYPES, ...VEHICLE_TYPES, ...OWNER_DOCUMENT_TYPES];
 
 function statusIcon(status: string | undefined) {
   if (status === 'verified') return '✅';
@@ -51,11 +53,12 @@ function statusLabel(doc: RegistryDocument | undefined) {
   return 'En attente';
 }
 
-// Volet 4b-5 : date a partir de laquelle la visite technique est exigee
-// (1re mise en circulation + 5 ans), aide au controle de l'administrateur.
+// Volet 4b-5 : date a partir de laquelle la visite technique est exigee,
+// aide au controle de l'administrateur. Lot 3 (Q37) : 1 an apres la 1re mise
+// en circulation (avant : 5 ans).
+// (addYearIso rend deja la date au format JJ/MM/AAAA)
 function inspectionRequiredFrom(firstServiceDate: string): string {
-  const [y, m, d] = firstServiceDate.slice(0, 10).split('-');
-  return `${d}/${m}/${Number(y) + 5}`;
+  return addYearIso(firstServiceDate.slice(0, 10));
 }
 
 async function openFile(file: string) {
@@ -200,13 +203,20 @@ export default function DocumentReviewScreen() {
         ) : null}
         {doc && doc.missing_sides.length > 0 ? (
           <Text style={styles.missing}>
-            À compléter par le chauffeur : {doc.missing_sides.map(s => SIDE_LABELS[s] ?? s).join(', ')}
+            À compléter par le chauffeur : {doc.missing_sides.map(s => sideLabel(t, s)).join(', ')}
           </Text>
         ) : null}
         {doc?.document_number ? <Text style={styles.docInfo}>N° : {doc.document_number}</Text> : null}
         {doc?.expiry_date ? <Text style={styles.docInfo}>Expire : {formatIsoDateFr(doc.expiry_date)}</Text> : null}
         {t === 'vehicle_registration' && doc?.first_service_date ? (
           <Text style={styles.docInfo}>1re mise en circulation : {formatIsoDateFr(doc.first_service_date)}</Text>
+        ) : null}
+        {/* Seance 3b : cases Q7 (carte grise) et Q6 (assurance) dans leur partie */}
+        {t === 'vehicle_registration' ? (
+          <Text style={styles.docInfo}>{detail.not_owner ? '✅' : '⬜'} N'est pas le propriétaire du véhicule</Text>
+        ) : null}
+        {t === 'insurance' ? (
+          <Text style={styles.docInfo}>{detail.insurance_third_party ? '✅' : '⬜'} Conduite par un tiers autorisée</Text>
         ) : null}
         {t === 'technical_inspection' && firstService ? (
           <Text style={styles.docHint}>
@@ -216,12 +226,24 @@ export default function DocumentReviewScreen() {
         {t === 'selfies' ? (
           <Text style={styles.docHint}>Comparez les visages avec la photo de la CIN.</Text>
         ) : null}
+        {t === 'owner_authorization' ? (
+          <Text style={styles.docHint}>
+            Vérifiez que la légalisation date de moins de 3 mois et que le nom du propriétaire correspond à la carte grise.
+            {doc?.expiry_date ? '' : ' (Pas de date de fin indiquée.)'}
+          </Text>
+        ) : null}
+        {t === 'owner_cin' ? (
+          <Text style={styles.docHint}>Vérifiez que le nom correspond au propriétaire sur la carte grise.</Text>
+        ) : null}
+        {t === 'vehicle_photos' ? (
+          <Text style={styles.docHint}>Vérifiez que la plaque est lisible sur la photo avant et que le véhicule correspond à la carte grise.</Text>
+        ) : null}
 
         <View style={styles.faceButtons}>
-          {(doc?.files ?? []).map(f => (
+          {(doc ? orderedFiles(doc) : []).map(f => (
             <TouchableOpacity key={f.side} style={styles.faceBtn} onPress={() => openFile(f.file)}>
               <Text style={styles.faceBtnText}>
-                🔍 {f.side === 'unique' && t === 'driver_license' ? 'Ancienne photo' : (SIDE_LABELS[f.side] ?? f.side)}
+                🔍 {sideLabel(t, f.side)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -307,6 +329,7 @@ export default function DocumentReviewScreen() {
           {detail ? (
             <>
               <Text style={styles.modalName}>👤 {detail.full_name}</Text>
+              <Text style={styles.modalSub}>Prénom montré aux clients : {detail.first_name ?? 'non indiqué'}</Text>
               <Text style={styles.modalSub}>📞 {detail.phone_number}</Text>
               <Text style={styles.modalSub}>
                 {detail.birth_date ? `Né(e) le ${formatIsoDateFr(detail.birth_date)} (${age} ans)` : 'Date de naissance non indiquée'}
@@ -336,6 +359,12 @@ export default function DocumentReviewScreen() {
               {DRIVER_TYPES.map(renderDocument)}
               <Text style={styles.partTitle}>🚚 Véhicule</Text>
               {VEHICLE_TYPES.map(renderDocument)}
+              {detail.not_owner ? (
+                <>
+                  <Text style={styles.partTitle}>👥 Propriétaire</Text>
+                  {OWNER_DOCUMENT_TYPES.map(renderDocument)}
+                </>
+              ) : null}
               <View style={{ height: 30 }} />
             </>
           ) : null}

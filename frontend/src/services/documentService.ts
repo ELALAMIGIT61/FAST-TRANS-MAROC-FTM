@@ -381,6 +381,7 @@ export interface RegistryDocument {
   updated_at:         string;
   in_registry:        boolean;
   required:           boolean;
+  optional_sides?:    string[];   // 099 : faces facultatives (page 2 de l'assurance)
   missing_sides:      string[];
   files:              RegistryFile[];
 }
@@ -388,7 +389,13 @@ export interface RegistryDocument {
 export interface DriverDocumentsData {
   driver_id:           string;
   full_name:           string | null;
+  first_name?:         string | null;   // 099 : prenom (champ separe)
   phone_number:        string | null;
+  insurance_third_party?: boolean;      // 099 : Q6
+  not_owner?:          boolean;          // 099 : Q7
+  dossier_validated_at?: string | null;
+  registration_submitted_at?: string | null;   // 100
+  all_sent?:           boolean;          // 100 : toutes les pieces obligatoires jointes
   birth_date:          string | null;
   activity_cities:     string[];
   vehicle_category:    string | null;
@@ -424,14 +431,64 @@ export const SIDE_LABELS: Record<string, string> = {
   avant:    'Avant',
   cote:     'Côté',
   unique:   'Document',
+  page2:    'Page 2',
 };
+
+// Lot 3 (etape 3b) : nom d'une face selon le document
+export function sideLabel(documentType: RegistryDocumentType, side: string): string {
+  if (side === 'unique' && documentType === 'insurance') return 'Page 1';
+  if (side === 'unique' && (documentType === 'driver_license' || documentType === 'vehicle_registration')) return 'Ancienne photo';
+  if (side === 'page2') return "Page 2 (s'il y a lieu)";
+  return SIDE_LABELS[side] ?? side;
+}
 
 // Faces de chaque document du registre (meme liste que le serveur)
 export const DOCUMENT_SIDES: Partial<Record<RegistryDocumentType, string[]>> = {
   cin:            ['recto', 'verso'],
   driver_license: ['recto', 'verso'],
   selfies:        ['visage', 'avec_cin'],
+  // Lot 3 (etape 3b, migration 100)
+  vehicle_registration: ['recto', 'verso'],
+  insurance:            ['unique', 'page2'],   // page 2 facultative
+  technical_inspection: ['unique'],
+  vehicle_photos:       ['avant', 'cote'],
+  owner_authorization:  ['unique'],
+  owner_cin:            ['recto', 'verso'],
 };
+
+// Faces facultatives (meme liste que le serveur)
+export const OPTIONAL_SIDES: Partial<Record<RegistryDocumentType, string[]>> = {
+  insurance: ['page2'],
+};
+
+// Ordre d'affichage des faces (finition du 15/12 : plus l'ordre alphabetique)
+export function orderedFiles(doc: RegistryDocument): RegistryFile[] {
+  const order = DOCUMENT_SIDES[doc.document_type] ?? [];
+  const rank = (side: string) => { const i = order.indexOf(side); return i === -1 ? order.length : i; };
+  return [...doc.files].sort((a, b) => rank(a.side) - rank(b.side));
+}
+
+// Documents du vehicule (partie « Mon vehicule »)
+export const VEHICLE_DOCUMENT_TYPES: RegistryDocumentType[] =
+  ['vehicle_registration', 'insurance', 'technical_inspection', 'vehicle_photos'];
+export const OWNER_DOCUMENT_TYPES: RegistryDocumentType[] = ['owner_authorization', 'owner_cin'];
+
+// Q37 (16/12/2026) : visite technique exigee 1 an apres la 1re mise en circulation
+export const TECHNICAL_INSPECTION_NOTE =
+  "NB : véhicule de moins d'1 an — indiquez la date à laquelle la visite technique " +
+  "deviendra obligatoire (date de 1re mise en circulation + 1 an) et joignez une " +
+  "copie de la carte grise à la place de la visite technique.";
+export const OWNER_AUTHORIZATION_NOTE =
+  'Procuration légalisée ou contrat de location, légalisé depuis moins de 3 mois. ' +
+  "Date de fin : seulement si le document en mentionne une.";
+export const VEHICLE_PHOTOS_NOTE =
+  "Avant : la plaque doit être lisible. Côté : le véhicule en entier. " +
+  "La photo de côté (sans plaque) pourra être montrée aux clients.";
+
+export function addYearIso(isoDate: string): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-');
+  return `${d}/${m}/${Number(y) + 1}`;
+}
 
 export const PHOTO_QUALITY_NOTE =
   '📷 Prenez des photos nettes des pièces originales (pas de photocopie), en entier et bien lisibles.';
@@ -455,45 +512,46 @@ export function startDriverRegistration() {
   return callRpc<string>('driver_start_registration');
 }
 
-/**
- * Etape 2c, « Papiers du vehicule » : numero de la carte grise (la plaque),
- * police et expiration de l'assurance, expiration de la visite technique.
- * Ecrits dans la fiche du chauffeur, recopiee dans le registre (comme avant ;
- * le permis n'est plus demande ici : il est saisi a l'etape « Vous »). Les
- * rappels d'expiration sont recalcules par le serveur.
- */
-export async function saveVehicleDocumentsInfo(
-  driverId: string,
-  info: {
-    vehicle_registration_number: string;
-    insurance_number:            string;
-    insurance_expiry:            string;
-    technical_inspection_expiry: string;
-  },
-): Promise<{ success?: boolean; error?: string }> {
-  // Une ecriture bloquee par RLS echoue en silence (0 ligne) : verifiee.
-  const { data, error } = await supabase.from('drivers').update(info).eq('id', driverId).select('id');
-  if (error) {
-    console.log('[FTM-DEBUG] Document - Vehicle papers save error', { driverId, error: error.message });
-    return { error: cleanServerMessage(error.message) };
-  }
-  if (!data || data.length !== 1) {
-    console.log('[FTM-DEBUG] Document - Vehicle papers: no row updated', { driverId });
-    return { error: "Les papiers du véhicule n'ont pas pu être enregistrés. Réessayez." };
-  }
-  console.log('[FTM-DEBUG] Document - Vehicle papers saved', { driverId });
-  return { success: true };
-}
-
 /** Documents du chauffeur connecte (registre). */
 export function getMyDocuments() {
   return callRpc<DriverDocumentsData>('my_driver_documents');
 }
 
 /** Nom (comme sur la CIN) et villes d'activite. Un nom corrige remet la CIN en attente. */
-export function saveNameAndCities(fullName: string, cities: string[]) {
-  return callRpc<{ full_name: string; activity_cities: string[]; cin_pending: boolean }>(
-    'driver_set_name_and_cities', { p_full_name: fullName, p_cities: cities });
+export function saveNameAndCities(fullName: string, cities: string[], firstName?: string | null) {
+  const args: Record<string, unknown> = { p_full_name: fullName, p_cities: cities };
+  if (firstName) args.p_first_name = firstName;   // 099 : prenom (champ separe)
+  return callRpc<{ full_name: string; first_name: string | null; activity_cities: string[]; cin_pending: boolean }>(
+    'driver_set_name_and_cities', args);
+}
+
+/** Lot 3 (099) : cases du vehicule (Q6 conduite par un tiers ; Q7 pas le proprietaire). */
+export function saveVehicleOptions(insuranceThirdParty: boolean, notOwner: boolean) {
+  return callRpc<{ insurance_third_party: boolean; not_owner: boolean }>(
+    'driver_set_vehicle_options', { p_insurance_third_party: insuranceThirdParty, p_not_owner: notOwner });
+}
+
+/**
+ * Lot 3 (099, 100) : numero et dates des papiers du vehicule (carte grise :
+ * numero = plaque, expiration, 1re mise en circulation ; assurance : police,
+ * expiration ; visite technique : expiration ; procuration : date de fin
+ * facultative). Toute modification remet le document en attente.
+ */
+export function saveVehicleDocumentInfo(
+  documentType: 'vehicle_registration' | 'insurance' | 'technical_inspection' | 'owner_authorization',
+  documentNumber: string | null,
+  expiryDate: string | null,
+  firstServiceDate: string | null = null,
+) {
+  return callRpc<{ document_type: string; changed: boolean }>('driver_set_vehicle_document_info', {
+    p_document_type: documentType, p_number: documentNumber,
+    p_expiry: expiryDate, p_first_service: firstServiceDate,
+  });
+}
+
+/** Lot 3 (100) : envoi de l'inscription (refuse s'il manque une piece obligatoire). */
+export function submitRegistration() {
+  return callRpc<{ submitted: boolean }>('driver_submit_registration');
 }
 
 /** Numero et dates de la CIN (avec la date de naissance) ou du permis. */

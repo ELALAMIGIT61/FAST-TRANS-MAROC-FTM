@@ -4,8 +4,12 @@
 // saisie des dates sans decalage de fuseau (DateOnlyField), NB visite technique.
 // Lot 2, etape 2c : « Papiers du vehicule », etape 4 sur 5 ; le permis est saisi
 // a l'etape « Vous » (registre) et n'est plus demande ici.
+// Lot 3, etape 3b (migration 100) : enregistre dans le registre des documents
+// (fonctions du serveur) ; cases « conduite par un tiers » (Q6) et « pas le
+// proprietaire » (Q7) ; procuration : date de fin facultative (Q38) ; visite
+// technique : 1 an (Q37).
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import BackButton from '../../../components/BackButton';
 import StepProgress from '../../../components/driver/StepProgress';
 import {
@@ -20,8 +24,10 @@ import {
 import { showMessage } from '../../../utils/dialogs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
-import { supabase } from '../../../lib/supabaseClient';
-import { saveRegistrationDates, saveVehicleDocumentsInfo } from '../../../services/documentService';
+import {
+  getMyDocuments, saveVehicleOptions, saveVehicleDocumentInfo,
+  TECHNICAL_INSPECTION_NOTE, OWNER_AUTHORIZATION_NOTE,
+} from '../../../services/documentService';
 import DateOnlyField, { todayIsoDate } from '../../../components/DateOnlyField';
 import { COLORS } from '../../../constants/theme';
 
@@ -30,19 +36,10 @@ type Props = {
   route:      RouteProp<{ LegalDocuments: { driverId: string } }, 'LegalDocuments'>;
 };
 
-const TECHNICAL_INSPECTION_HINT =
-  "NB : véhicule de moins de 5 ans — indiquez la date à laquelle la visite " +
-  "technique deviendra obligatoire (date de 1re mise en circulation + 5 ans) " +
-  "et déposez, à l'étape suivante, une 2e copie de la carte grise à la place " +
-  "de la visite technique.";
-
 // Dates au format 'YYYY-MM-DD' : la comparaison de chaines suffit.
 function validateExpiryDate(value: string | null, label: string): string | null {
   if (!value) return null;
   if (value < todayIsoDate()) {
-    console.log('[FTM-DEBUG] Document - Expired date detected', {
-      documentLabel: label, expiry: value,
-    });
     return `${label} est déjà expiré(e). Renouvelez-le avant de vous inscrire.`;
   }
   return null;
@@ -59,30 +56,39 @@ function validatePastDate(value: string | null): string | null {
 export default function LegalDocumentsScreen({ navigation, route }: Props) {
   const { driverId } = route.params;
 
-  // Lot 3 (A9) : le numero de la carte grise est la plaque saisie a l'etape
-  // « Vehicule » (avant : saisie une seconde fois ici, avec un risque d'ecart).
+  // Le numero de la carte grise est la plaque saisie a l'etape « Votre vehicule »
   const [regNumber,        setRegNumber]        = useState('');
   const [regExpiry,        setRegExpiry]        = useState<string | null>(null);
   const [firstServiceDate, setFirstServiceDate] = useState<string | null>(null);
   const [insuranceNumber,  setInsuranceNumber]  = useState('');
   const [insuranceExpiry,  setInsuranceExpiry]  = useState<string | null>(null);
   const [techExpiry,       setTechExpiry]       = useState<string | null>(null);
+  const [thirdParty,       setThirdParty]       = useState(false);
+  const [notOwner,         setNotOwner]         = useState(false);
+  const [ownerEnd,         setOwnerEnd]         = useState<string | null>(null);
   const [isLoading,        setIsLoading]        = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      const { data, error } = await supabase
-        .from('drivers')
-        .select('license_plate')
-        .eq('id', driverId)
-        .maybeSingle();
-      if (error || !data) {
-        console.log('[FTM-DEBUG] Onboarding - License plate lookup error', { driverId, error: error?.message });
-        return;
-      }
-      setRegNumber(String(data.license_plate ?? ''));
-    })();
+  // Reprise : informations deja enregistrees
+  const load = useCallback(async () => {
+    const result = await getMyDocuments();
+    if (result.error || !result.data) {
+      console.log('[FTM-DEBUG] Onboarding - Vehicle papers load error', { driverId, error: result.error });
+      return;
+    }
+    const d = result.data;
+    const docOf = (t: string) => d.documents.find(x => x.document_type === t);
+    setRegNumber(d.license_plate ?? '');
+    setRegExpiry(docOf('vehicle_registration')?.expiry_date?.slice(0, 10) ?? null);
+    setFirstServiceDate(docOf('vehicle_registration')?.first_service_date?.slice(0, 10) ?? null);
+    setInsuranceNumber(docOf('insurance')?.document_number ?? '');
+    setInsuranceExpiry(docOf('insurance')?.expiry_date?.slice(0, 10) ?? null);
+    setTechExpiry(docOf('technical_inspection')?.expiry_date?.slice(0, 10) ?? null);
+    setOwnerEnd(docOf('owner_authorization')?.expiry_date?.slice(0, 10) ?? null);
+    setThirdParty(!!d.insurance_third_party);
+    setNotOwner(!!d.not_owner);
   }, [driverId]);
+
+  useEffect(() => { load(); }, [load]);
 
   const today = todayIsoDate();
 
@@ -90,10 +96,10 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
   const firstServiceError    = validatePastDate(firstServiceDate);
   const insuranceExpiryError = validateExpiryDate(insuranceExpiry, "L'assurance");
   const techExpiryError      = validateExpiryDate(techExpiry,      'La visite technique');
+  const ownerEndError        = validateExpiryDate(ownerEnd,        'La procuration');
 
   const hasErrors = Boolean(
-    regExpiryError || firstServiceError ||
-    insuranceExpiryError || techExpiryError
+    regExpiryError || firstServiceError || insuranceExpiryError || techExpiryError || ownerEndError
   );
   const isFormValid =
     regNumber.trim() && regExpiry && firstServiceDate &&
@@ -104,28 +110,25 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
     if (!isFormValid) return;
     setIsLoading(true);
 
-    const result = await saveVehicleDocumentsInfo(driverId, {
-      vehicle_registration_number: regNumber.trim(),
-      insurance_number:            insuranceNumber.trim(),
-      insurance_expiry:            insuranceExpiry!,
-      technical_inspection_expiry: techExpiry!,
-    });
-
-    if (result.error) {
-      setIsLoading(false);
-      showMessage('Erreur', result.error);
-      return;
+    const steps: Array<() => Promise<{ error?: string }>> = [
+      () => saveVehicleOptions(thirdParty, notOwner),
+      () => saveVehicleDocumentInfo('vehicle_registration', regNumber.trim(), regExpiry, firstServiceDate),
+      () => saveVehicleDocumentInfo('insurance', insuranceNumber.trim().toUpperCase(), insuranceExpiry),
+      () => saveVehicleDocumentInfo('technical_inspection', null, techExpiry),
+    ];
+    if (notOwner) {
+      steps.push(() => saveVehicleDocumentInfo('owner_authorization', null, ownerEnd));
     }
-
-    const regResult = await saveRegistrationDates(driverId, regExpiry!, firstServiceDate!);
-
+    for (const run of steps) {
+      const result = await run();
+      if (result.error) {
+        setIsLoading(false);
+        showMessage('Erreur', result.error);
+        return;
+      }
+    }
     setIsLoading(false);
-
-    if (regResult.error) {
-      showMessage('Erreur', regResult.error);
-      return;
-    }
-
+    console.log('[FTM-DEBUG] Onboarding - Vehicle papers saved', { driverId, notOwner });
     navigation.navigate('DocumentUpload', { driverId });
   }
 
@@ -137,11 +140,7 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
       <Text style={styles.title}>Papiers du véhicule</Text>
 
       <Text style={styles.sectionTitle}>📄 Carte grise</Text>
-      <Text style={styles.input}>
-        {regNumber
-          ? `Numéro d'immatriculation : ${regNumber}`
-          : "Numéro d'immatriculation : chargement…"}
-      </Text>
+      <Text style={styles.input}>Numéro d'immatriculation : {regNumber || '—'}</Text>
       <DateOnlyField
         label="Date d'expiration"
         value={regExpiry}
@@ -162,7 +161,9 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
         style={styles.input}
         placeholder="Numéro de police"
         value={insuranceNumber}
-        onChangeText={setInsuranceNumber}
+        onChangeText={v => setInsuranceNumber(v.toUpperCase())}
+        autoCapitalize="characters"
+        maxLength={30}
       />
       <DateOnlyField
         label="Date d'expiration"
@@ -171,6 +172,10 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
         minDate={today}
         error={insuranceExpiryError}
       />
+      <TouchableOpacity style={styles.checkRow} onPress={() => setThirdParty(!thirdParty)}>
+        <Text style={styles.checkBox}>{thirdParty ? '☑️' : '⬜'}</Text>
+        <Text style={styles.checkText}>Mon assurance autorise la conduite par un tiers</Text>
+      </TouchableOpacity>
 
       <Text style={styles.sectionTitle}>🔧 Visite technique</Text>
       <DateOnlyField
@@ -178,12 +183,30 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
         value={techExpiry}
         onChange={setTechExpiry}
         minDate={today}
-        hint={TECHNICAL_INSPECTION_HINT}
         error={techExpiryError}
+        hint={TECHNICAL_INSPECTION_NOTE}
       />
 
+      <Text style={styles.sectionTitle}>👥 Propriétaire</Text>
+      <TouchableOpacity style={styles.checkRow} onPress={() => setNotOwner(!notOwner)}>
+        <Text style={styles.checkBox}>{notOwner ? '☑️' : '⬜'}</Text>
+        <Text style={styles.checkText}>Je ne suis pas le propriétaire figurant sur la carte grise</Text>
+      </TouchableOpacity>
+      {notOwner ? (
+        <>
+          <Text style={styles.hint}>{OWNER_AUTHORIZATION_NOTE}</Text>
+          <DateOnlyField
+            label="Date de fin de la procuration ou du contrat (facultative)"
+            value={ownerEnd}
+            onChange={setOwnerEnd}
+            minDate={today}
+            error={ownerEndError}
+          />
+        </>
+      ) : null}
+
       <TouchableOpacity
-        style={[styles.button, !isFormValid && styles.buttonDisabled]}
+        style={[styles.button, (!isFormValid || isLoading) && styles.buttonDisabled]}
         onPress={handleNext}
         disabled={!isFormValid || isLoading}
       >
@@ -198,15 +221,16 @@ export default function LegalDocumentsScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   container:     { padding: 20, paddingBottom: 40 },
-  step:          { color: '#888', fontSize: 13, marginBottom: 6 },
-  progressBar:   { height: 6, backgroundColor: '#E0E0E0', borderRadius: 3, marginBottom: 24 },
-  progressFill:  { height: '100%', backgroundColor: COLORS.primary, borderRadius: 3 },
   title:         { fontSize: 22, fontWeight: '700', marginBottom: 20, color: '#1A1A2E' },
   sectionTitle:  { fontSize: 15, fontWeight: '700', color: '#1A1A2E', marginBottom: 10, marginTop: 6 },
   input:         {
     borderWidth: 1, borderColor: '#DDD', borderRadius: 10,
     padding: 14, marginBottom: 14, fontSize: 15, backgroundColor: '#FAFAFA',
   },
+  hint:          { fontSize: 12, color: '#666', fontStyle: 'italic', marginBottom: 8 },
+  checkRow:      { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8, marginBottom: 10 },
+  checkBox:      { fontSize: 18 },
+  checkText:     { flex: 1, fontSize: 14, color: '#1A1A2E' },
   button:        {
     backgroundColor: COLORS.primary, borderRadius: 12,
     padding: 16, alignItems: 'center', marginTop: 8,

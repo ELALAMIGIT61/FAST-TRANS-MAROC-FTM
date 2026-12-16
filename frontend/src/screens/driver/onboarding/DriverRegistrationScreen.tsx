@@ -1,6 +1,6 @@
 // /screens/driver/onboarding/DriverRegistrationScreen.tsx
 // Fast Trans Maroc — lot 2, etape 2c (maquette planche A v3, etapes 1 et 2)
-// Inscription du chauffeur, « la personne d'abord » :
+// Inscription du chauffeur, « la personne d'abord » (lot 3, etape 3b : prenom) :
 //   Étape 1 « Vous »       : nom (comme sur la CIN), telephone, villes d'activite,
 //                            CIN (numero, date de naissance, expiration), permis
 //                            (numero, expiration) ;
@@ -68,6 +68,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
 
   // Étape 1 « Vous »
   const [fullName,      setFullName]      = useState('');
+  const [firstName,     setFirstName]     = useState('');
   const [cities,        setCities]        = useState<string[]>([]);
   const [cinNumber,     setCinNumber]     = useState('');
   const [birthDate,     setBirthDate]     = useState<string | null>(null);
@@ -100,6 +101,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
     if (d) {
       const docOf = (t: RegistryDocumentType) => d.documents.find(x => x.document_type === t);
       setFullName(d.full_name ?? '');
+      setFirstName(d.first_name ?? '');
       setCities(d.activity_cities ?? []);
       setCinNumber(docOf('cin')?.document_number ?? '');
       setBirthDate(d.birth_date ? d.birth_date.slice(0, 10) : null);
@@ -128,7 +130,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
   const today = todayIsoDate();
   const age = ageFromBirthDate(birthDate);
   const step1Complete =
-    fullName.trim().length >= 3 && cities.length > 0 &&
+    fullName.trim().length >= 3 && firstName.trim().length >= 2 && cities.length > 0 &&
     cinNumber.trim().length > 0 && !!birthDate && !!cinExpiry &&
     licenseNumber.trim().length > 0 && !!licenseExpiry;
 
@@ -136,6 +138,8 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
     setFormError(null);
     const name = fullName.trim().replace(/\s+/g, ' ');
     if (name.length < 3) { setFormError('Saisissez votre nom et votre prénom, comme sur votre CIN.'); return; }
+    const first = firstName.trim().replace(/\s+/g, ' ');
+    if (first.length < 2) { setFormError('Saisissez votre prénom, comme sur votre CIN.'); return; }
     if (cities.length === 0) { setFormError("Choisissez au moins une ville d'activité."); return; }
     if (age !== null && age < 18) { setFormError('Vous devez avoir au moins 18 ans.'); return; }
     if (cinExpiry && cinExpiry < today) { setFormError("Votre CIN est expirée : renouvelez-la avant de vous inscrire."); return; }
@@ -143,7 +147,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
 
     setSaving(true);
     const steps: Array<() => Promise<{ error?: string }>> = [
-      () => saveNameAndCities(name, cities),
+      () => saveNameAndCities(name, cities, first),
       () => saveDocumentInfo('cin', cinNumber.trim().toUpperCase(), cinExpiry!, birthDate),
       () => saveDocumentInfo('driver_license', licenseNumber.trim().toUpperCase(), licenseExpiry!),
     ];
@@ -271,6 +275,10 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
         <Text style={styles.fieldLabel}>Nom et prénom (comme sur la CIN)</Text>
         <TextInput style={styles.input} value={fullName} onChangeText={setFullName}
           placeholder="Nom et prénom" maxLength={100} />
+
+        <Text style={styles.fieldLabel}>Prénom (montré aux clients)</Text>
+        <TextInput style={styles.input} value={firstName} onChangeText={setFirstName}
+          placeholder="Prénom" maxLength={50} />
 
         <Text style={styles.fieldLabel}>Téléphone</Text>
         <Text style={[styles.input, styles.readOnly]}>{data?.phone_number ?? ''}</Text>

@@ -5,6 +5,9 @@
 // carte grise (expiration + 1re mise en circulation), erreurs visibles.
 // C.1.2 : bloc « Mon véhicule » + changement de véhicule (même saisie qu'à
 // l'inscription, étape 1) ; tout changement est revalidé par l'administrateur.
+// Lot 3 (etape 3b, migration 100) : documents du vehicule lus dans le registre
+// (VehicleDocumentsSection) ; changer de vehicule retire tous les documents du
+// vehicule, a renvoyer (Q40).
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -14,38 +17,23 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Linking,
   ActivityIndicator,
 } from 'react-native';
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  DOCUMENT_LABELS, DOCUMENT_TYPES, DocumentType,
-  uploadDocument, saveDocumentReplacement,
-  pickDocument, pickImageFromCamera,
   saveVehicleChange, VehicleChangeInput, VehicleCategoryCode,
   PHOTO_QUALITY_NOTE, DOCUMENTS_PURPOSE_NOTE,
 } from '../../services/documentService';
 import PersonalDocumentsSection from '../../components/driver/PersonalDocumentsSection';
-import DateOnlyField, { todayIsoDate, formatIsoDateFr } from '../../components/DateOnlyField';
+import VehicleDocumentsSection from '../../components/driver/VehicleDocumentsSection';
 import { COLORS } from '../../constants/theme';
 import {
   VEHICLE_CATEGORIES as VEHICLE_CATEGORY_LIST,
   VEHICLE_CATEGORIES_INFO,
   MAX_VEHICLE_CAPACITY_KG,
 } from '../../constants/vehicleCategories';
-
-type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'expired';
-
-interface DocInfo {
-  docType:           DocumentType;
-  number?:           string;
-  expiry?:           string;
-  firstServiceDate?: string;
-  status:            VerificationStatus;
-  url?:              string;
-}
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
@@ -66,32 +54,16 @@ const VEHICLE_CATEGORIES: { value: VehicleCategoryCode; label: string; examples:
 
 const LICENSE_PLATE_REGEX = /^[0-9]{1,6}-[A-Z]-[0-9]+$/;
 
+// Lot 3 (Q40) : tous les documents du vehicule sont a renvoyer
 const VEHICLE_CHANGE_WARNING =
-  "Votre carte grise repassera en attente et vous serez indisponible jusqu'à " +
-  "la validation de l'administrateur. Pensez à remplacer aussi la carte grise, " +
-  "l'assurance et la visite technique du nouveau véhicule. Continuer ?";
+  "Tous les documents du véhicule (carte grise, assurance, visite technique, " +
+  "photos et, s'il y a lieu, procuration et CIN du propriétaire) seront à " +
+  "renvoyer pour le nouveau véhicule. Vous serez indisponible jusqu'à leur " +
+  "validation. Continuer ?";
 
 function categoryLabel(code: string | null | undefined): string {
   const cat = VEHICLE_CATEGORIES.find(c => c.value === code);
   return cat ? `${cat.icon} ${cat.label}` : (code ?? '');
-}
-
-const TECHNICAL_INSPECTION_HINT =
-  "NB : véhicule de moins de 5 ans — indiquez la date à laquelle la visite " +
-  "technique deviendra obligatoire (date de 1re mise en circulation + 5 ans) " +
-  "et joignez une copie de la carte grise.";
-
-const REPLACE_VALID_WARNING =
-  "Ce document sera revérifié par l'administrateur. Vous serez indisponible " +
-  "jusqu'à sa validation. Continuer ?";
-
-function statusConfig(s: VerificationStatus) {
-  switch (s) {
-    case 'verified': return { label: 'Vérifié',    color: '#28A745', icon: '✅' };
-    case 'rejected': return { label: 'Refusé',     color: '#DC3545', icon: '❌' };
-    case 'expired':  return { label: 'Expiré',     color: '#DC3545', icon: '⚠️' };
-    default:         return { label: 'En attente', color: '#F39C12', icon: '🟡' };
-  }
 }
 
 // Session 2.28 : messages et confirmations du module commun utils/dialogs.ts
@@ -100,17 +72,10 @@ function askConfirmation(message: string): Promise<boolean> {
 }
 
 export default function DocumentStatusScreen({ navigation }: Props) {
-  const [docs,      setDocs]      = useState<DocInfo[]>([]);
   const [driverId,  setDriverId]  = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [uploading, setUploading] = useState<DocumentType | null>(null);
-
-  // Formulaire de remplacement (un seul document à la fois)
-  const [editing,           setEditing]           = useState<DocumentType | null>(null);
-  const [draftExpiry,       setDraftExpiry]       = useState<string | null>(null);
-  const [draftFirstService, setDraftFirstService] = useState<string | null>(null);
-  const [formError,         setFormError]         = useState<string | null>(null);
-  const [draftNumber,       setDraftNumber]       = useState('');
+  // Lot 3 : relecture de « Mon vehicule » apres un changement de vehicule
+  const [vehicleDocsKey, setVehicleDocsKey] = useState(0);
 
   // Véhicule (C.1.2)
   const [vehicle,        setVehicle]        = useState<VehicleInfo | null>(null);
@@ -133,15 +98,7 @@ export default function DocumentStatusScreen({ navigation }: Props) {
 
     const { data: driver } = await supabase
       .from('drivers')
-      .select(`
-        id,
-        vehicle_category, vehicle_brand, vehicle_model, license_plate, vehicle_capacity_kg,
-        driver_license_number, driver_license_expiry, driver_license_verified, driver_license_url,
-        vehicle_registration_number, vehicle_registration_expiry, vehicle_first_service_date,
-        vehicle_registration_verified, vehicle_registration_url,
-        insurance_number, insurance_expiry, insurance_verified, insurance_url,
-        technical_inspection_expiry, technical_inspection_verified, technical_inspection_url
-      `)
+      .select('id, vehicle_category, vehicle_brand, vehicle_model, license_plate, vehicle_capacity_kg')
       .eq('profile_id', (
         await supabase.from('profiles').select('id').eq('user_id', user.id).single()
       ).data?.id)
@@ -157,135 +114,7 @@ export default function DocumentStatusScreen({ navigation }: Props) {
       license_plate:       driver.license_plate as string,
       vehicle_capacity_kg: (driver.vehicle_capacity_kg as number) ?? null,
     });
-    // Lot 2 (etape 2b) : le permis est affiche dans la partie « Moi » (registre)
-    setDocs([
-      {
-        docType:          DOCUMENT_TYPES.VEHICLE_REGISTRATION,
-        number:           driver.vehicle_registration_number as string,
-        expiry:           driver.vehicle_registration_expiry as string,
-        firstServiceDate: driver.vehicle_first_service_date as string,
-        status:           driver.vehicle_registration_verified as VerificationStatus,
-        url:              driver.vehicle_registration_url as string,
-      },
-      {
-        docType: DOCUMENT_TYPES.INSURANCE,
-        number:  driver.insurance_number as string,
-        expiry:  driver.insurance_expiry as string,
-        status:  driver.insurance_verified as VerificationStatus,
-        url:     driver.insurance_url as string,
-      },
-      {
-        docType: DOCUMENT_TYPES.TECHNICAL_INSPECTION,
-        expiry:  driver.technical_inspection_expiry as string,
-        status:  driver.technical_inspection_verified as VerificationStatus,
-        url:     driver.technical_inspection_url as string,
-      },
-    ]);
     setIsLoading(false);
-  }
-
-  function openReplaceForm(doc: DocInfo) {
-    setEditing(doc.docType);
-    setDraftExpiry(doc.expiry ? doc.expiry.slice(0, 10) : null);
-    setDraftFirstService(doc.firstServiceDate ? doc.firstServiceDate.slice(0, 10) : null);
-    setDraftNumber(doc.number ?? '');
-    setFormError(null);
-  }
-
-  function closeReplaceForm() {
-    setEditing(null);
-    setDraftExpiry(null);
-    setDraftFirstService(null);
-    setDraftNumber('');
-    setFormError(null);
-  }
-
-  function validateForm(doc: DocInfo): string | null {
-    const today = todayIsoDate();
-    if (!draftExpiry) {
-      return "Indiquez la nouvelle date d'expiration du document.";
-    }
-    if (draftExpiry < today) {
-      return "La date d'expiration ne peut pas être déjà passée.";
-    }
-    if (doc.docType === DOCUMENT_TYPES.INSURANCE) {
-      const number = draftNumber.trim();
-      if (!number) {
-        return "Indiquez le numéro de police de la nouvelle assurance.";
-      }
-      if (number.length > 50) {
-        return 'Le numéro de police ne doit pas dépasser 50 caractères.';
-      }
-    }
-    if (doc.docType === DOCUMENT_TYPES.VEHICLE_REGISTRATION) {
-      if (!draftFirstService) {
-        return 'Indiquez la date de 1re mise en circulation du véhicule.';
-      }
-      if (draftFirstService > today) {
-        return 'La date de 1re mise en circulation ne peut pas être dans le futur.';
-      }
-    }
-    return null;
-  }
-
-  async function handleReplace(doc: DocInfo, fromCamera: boolean) {
-    if (!driverId) return;
-
-    const validationError = validateForm(doc);
-    if (validationError) {
-      setFormError(validationError);
-      return;
-    }
-    setFormError(null);
-
-    console.log('[FTM-DEBUG] Document - Replacement initiated', { driverId, docType: doc.docType });
-
-    // Le selecteur de fichier doit s'ouvrir directement apres le clic :
-    // sur le web, une boite de confirmation prealable bloque son ouverture
-    // ("File chooser dialog can only be shown with a user activation").
-    const picked = fromCamera ? await pickImageFromCamera() : await pickDocument();
-    if (!picked) return;
-
-    // Renouvellement anticipe d'un document encore valide : avertissement (C.2),
-    // demande apres le choix du fichier et AVANT tout envoi.
-    if (doc.status === 'verified') {
-      const confirmed = await askConfirmation(REPLACE_VALID_WARNING);
-      if (!confirmed) return;
-    }
-
-    setUploading(doc.docType);
-
-    // 1. Envoi du fichier d'abord : en cas d'échec, rien n'est enregistré
-    const result = await uploadDocument(driverId, doc.docType, picked.uri, picked.mimeType);
-    if (result.error || !result.url) {
-      setUploading(null);
-      showMessage('Envoi impossible', result.error ?? "Le fichier n'a pas pu être envoyé.");
-      return;
-    }
-
-    // 2. Puis lien + date(s) + statut 'pending', en une seule écriture
-    const saved = await saveDocumentReplacement(
-      driverId,
-      doc.docType,
-      result.url,
-      draftExpiry as string,
-      doc.docType === DOCUMENT_TYPES.VEHICLE_REGISTRATION ? draftFirstService : null,
-      doc.docType === DOCUMENT_TYPES.INSURANCE ? draftNumber.trim() : null,
-    );
-
-    setUploading(null);
-
-    if (saved.error) {
-      showMessage('Enregistrement impossible', saved.error);
-      return;
-    }
-
-    closeReplaceForm();
-    showMessage(
-      'Document envoyé',
-      "Votre document est en attente de validation par l'administrateur.",
-    );
-    loadDriver();
   }
 
   function openVehicleForm() {
@@ -355,10 +184,11 @@ export default function DocumentStatusScreen({ navigation }: Props) {
     closeVehicleForm();
     showMessage(
       'Véhicule enregistré',
-      "Votre carte grise est en attente de validation par l'administrateur. " +
-      "Remplacez maintenant la carte grise, l'assurance et la visite technique du nouveau véhicule.",
+      "Envoyez maintenant les documents du nouveau véhicule ci-dessous : carte grise, " +
+      "assurance, visite technique et photos.",
     );
-    loadDriver();
+    await loadDriver();
+    setVehicleDocsKey(k => k + 1);
   }
 
   if (isLoading) {
@@ -473,130 +303,8 @@ export default function DocumentStatusScreen({ navigation }: Props) {
         </View>
       ) : null}
 
-      {docs.map(doc => {
-        const label     = DOCUMENT_LABELS[doc.docType];
-        const config    = statusConfig(doc.status);
-        const isEditing = editing === doc.docType;
-        const isCarteGrise = doc.docType === DOCUMENT_TYPES.VEHICLE_REGISTRATION;
-        const isVisiteTechnique = doc.docType === DOCUMENT_TYPES.TECHNICAL_INSPECTION;
-        const isAssurance = doc.docType === DOCUMENT_TYPES.INSURANCE;
-
-        return (
-          <View key={doc.docType} style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>{label.icon} {label.fr}</Text>
-              <Text style={[styles.statusBadge, { color: config.color }]}>
-                {config.icon} {config.label}
-              </Text>
-            </View>
-
-            {doc.number ? (
-              <Text style={styles.detail}>N° : {doc.number}</Text>
-            ) : null}
-            {doc.expiry ? (
-              <Text style={styles.detail}>
-                Expire : {formatIsoDateFr(doc.expiry)}
-              </Text>
-            ) : null}
-            {isCarteGrise && doc.firstServiceDate ? (
-              <Text style={styles.detail}>
-                1re mise en circulation : {formatIsoDateFr(doc.firstServiceDate)}
-              </Text>
-            ) : null}
-
-            {doc.status === 'expired' ? (
-              <Text style={styles.expiredNote}>
-                ⚠️ Renouvelez ce document pour rester actif.
-              </Text>
-            ) : null}
-
-            <View style={styles.actionRow}>
-              {doc.url ? (
-                <TouchableOpacity
-                  style={styles.viewBtn}
-                  onPress={() => Linking.openURL(doc.url!)}
-                >
-                  <Text style={styles.viewBtnText}>Voir document</Text>
-                </TouchableOpacity>
-              ) : null}
-
-              {!isEditing && uploading === null ? (
-                <TouchableOpacity
-                  style={styles.reuploadBtn}
-                  onPress={() => openReplaceForm(doc)}
-                >
-                  <Text style={styles.reuploadBtnText}>🔄 Remplacer</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-
-            {isEditing ? (
-              <View style={styles.form}>
-                <DateOnlyField
-                  label="Nouvelle date d'expiration"
-                  value={draftExpiry}
-                  onChange={setDraftExpiry}
-                  minDate={todayIsoDate()}
-                  hint={isVisiteTechnique ? TECHNICAL_INSPECTION_HINT : null}
-                />
-                {isCarteGrise ? (
-                  <DateOnlyField
-                    label="Date de 1re mise en circulation"
-                    value={draftFirstService}
-                    onChange={setDraftFirstService}
-                    maxDate={todayIsoDate()}
-                  />
-                ) : null}
-                {isAssurance ? (
-                  <>
-                    <Text style={styles.fieldLabel}>Numéro de police d'assurance</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Numéro de police (ex : Ass-789456)"
-                      value={draftNumber}
-                      onChangeText={setDraftNumber}
-                      autoCapitalize="characters"
-                      maxLength={50}
-                    />
-                  </>
-                ) : null}
-                {isCarteGrise ? (
-                  <Text style={styles.formHint}>
-                    🚚 Nouveau véhicule ? Utilisez d'abord « Changer de véhicule » pour modifier la plaque, puis remplacez la carte grise.
-                  </Text>
-                ) : null}
-
-                {formError ? <Text style={styles.formError}>{formError}</Text> : null}
-
-                {uploading === doc.docType ? (
-                  <ActivityIndicator color={COLORS.primary} />
-                ) : (
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      style={styles.reuploadBtn}
-                      onPress={() => handleReplace(doc, true)}
-                    >
-                      <Text style={styles.reuploadBtnText}>📷 Photo</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.reuploadBtn}
-                      onPress={() => handleReplace(doc, false)}
-                    >
-                      <Text style={styles.reuploadBtnText}>📁 Fichier</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.cancelBtn}
-                      onPress={closeReplaceForm}
-                    >
-                      <Text style={styles.cancelBtnText}>Annuler</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            ) : null}
-          </View>
-        );
-      })}
+      {/* Lot 3 (etape 3b) : documents du vehicule, lus dans le registre */}
+      <VehicleDocumentsSection key={vehicleDocsKey} onChanged={loadDriver} />
     </ScrollView>
   );
 }

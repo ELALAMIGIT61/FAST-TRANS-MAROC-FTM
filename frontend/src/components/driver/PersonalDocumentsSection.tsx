@@ -1,7 +1,8 @@
 // /components/driver/PersonalDocumentsSection.tsx
 // Fast Trans Maroc — lot 2, etape 2b (maquette planche B v2, partie « Moi »)
 // « Mes documents » : nom et villes d'activite, CIN, permis (recto et verso),
-// selfies. Tout passe par les fonctions du serveur (registre des documents,
+// selfies. Lot 3 (etape 3b) : prenom en champ separe (Q39).
+// Tout passe par les fonctions du serveur (registre des documents,
 // migrations 097 et 098). Chaque envoi remet le document en attente.
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -59,6 +60,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
   // Nom et villes
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName,   setDraftName]   = useState('');
+  const [draftFirst,  setDraftFirst]  = useState('');
   const [draftCities, setDraftCities] = useState<string[]>([]);
   const [identityError, setIdentityError] = useState<string | null>(null);
 
@@ -93,6 +95,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
   // ---------------------------------------------------------------- Nom et villes
   function openIdentity() {
     setDraftName(data?.full_name ?? '');
+    setDraftFirst(data?.first_name ?? '');
     setDraftCities(data?.activity_cities ?? []);
     setIdentityError(null);
     setEditingIdentity(true);
@@ -104,16 +107,23 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
       setIdentityError('Saisissez votre nom et votre prénom, comme sur votre CIN.');
       return;
     }
+    const first = draftFirst.trim().replace(/\s+/g, ' ');
+    if (first.length < 2) {
+      setIdentityError('Saisissez votre prénom, comme sur votre CIN.');
+      return;
+    }
     if (draftCities.length === 0) {
       setIdentityError("Choisissez au moins une ville d'activité.");
       return;
     }
-    if (name !== (data?.full_name ?? '') && docOf('cin')) {
+    // Un nom corrige, ou un prenom deja saisi puis corrige, remet la CIN en attente
+    const firstChanged = !!data?.first_name && first !== data.first_name;
+    if ((name !== (data?.full_name ?? '') || firstChanged) && docOf('cin')) {
       const ok = await confirmAction('Confirmation', NAME_CHANGE_WARNING, { confirmLabel: 'Continuer' });
       if (!ok) return;
     }
     setSavingForm(true);
-    const result = await saveNameAndCities(name, draftCities);
+    const result = await saveNameAndCities(name, draftCities, first);
     setSavingForm(false);
     if (result.error) {
       setIdentityError(result.error);
@@ -361,18 +371,24 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
         <Text style={styles.identity}>
           {data.full_name ?? ''}{data.phone_number ? `  ·  ${data.phone_number}` : ''}
         </Text>
+        <Text style={data.first_name ? styles.detail : styles.reason}>
+          Prénom : {data.first_name ?? 'à compléter'}
+        </Text>
         <Text style={styles.detail}>
           Villes d'activité : {data.activity_cities.length > 0 ? data.activity_cities.join(', ') : 'à choisir'}
         </Text>
         {!editingIdentity ? (
           <TouchableOpacity style={styles.linkBtn} onPress={openIdentity}>
-            <Text style={styles.linkBtnText}>✏️ Modifier nom et villes</Text>
+            <Text style={styles.linkBtnText}>✏️ Modifier nom, prénom et villes</Text>
           </TouchableOpacity>
         ) : (
           <View style={styles.form}>
             <Text style={styles.fieldLabel}>Nom et prénom (comme sur la CIN)</Text>
             <TextInput style={styles.input} value={draftName} onChangeText={setDraftName}
               placeholder="Nom et prénom" maxLength={100} />
+            <Text style={styles.fieldLabel}>Prénom (montré aux clients)</Text>
+            <TextInput style={styles.input} value={draftFirst} onChangeText={setDraftFirst}
+              placeholder="Prénom" maxLength={50} />
             <Text style={styles.fieldLabel}>Villes d'activité</Text>
             <View style={styles.chips}>
               {draftCities.map(c => (

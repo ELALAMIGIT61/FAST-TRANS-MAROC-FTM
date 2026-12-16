@@ -298,16 +298,16 @@ async function initializeApp(): Promise<{ route: AppRoute; driverId?: string; ve
     case "driver": {
         const { data: driver } = await supabase
           .from("drivers")
-          .select("id, vehicle_category, is_verified, vehicle_registration_url, insurance_url, technical_inspection_url")
+          .select("id, vehicle_category, is_verified, registration_submitted_at")
           .eq("profile_id", profile.id)
           .single();
-        // Lot 2, etape 2c : la fiche existe des l'etape « Vous » ; l'inscription
-        // n'est finie qu'avec le vehicule et ses pieces (le permis est au registre).
+        // Lot 2, etape 2c : la fiche existe des l'etape « Vous ».
+        // Lot 3, etape 3b : l'inscription est finie quand le chauffeur l'a envoyee
+        // (« Envoyer pour verification », date tenue par le serveur, migration 100 ;
+        // chauffeurs deja inscrits : date reprise par la migration).
         if (!driver) return { route: "DriverOnboardingStack" };
         if (!driver.vehicle_category) return { route: "DriverOnboardingStack" };
-        if (!driver.vehicle_registration_url &&
-            !driver.insurance_url &&
-            !driver.technical_inspection_url) return { route: "DriverOnboardingStack" };
+        if (!driver.registration_submitted_at) return { route: "DriverOnboardingStack" };
         if (!driver.is_verified) return { route: "DriverPendingStack", driverId: driver.id };
         return { route: "DriverHomeStack", driverId: driver.id, vehicleCategory: driver.vehicle_category };
       }
