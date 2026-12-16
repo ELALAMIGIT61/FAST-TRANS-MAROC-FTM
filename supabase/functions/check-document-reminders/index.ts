@@ -56,6 +56,7 @@ async function notifyDocumentExpiry(
     insurance:            'Assurance',
     technical_inspection: 'Visite technique',
     cin:                  "Carte d'identité (CIN)", // migration 097 : rappels de la CIN
+    owner_authorization:  'Procuration ou contrat', // migration 100 : date de fin facultative
   };
   const docLabel = docLabels[documentType] || documentType;
   const urgency  = daysLeft <= 7 ? '🔴 URGENT — ' : daysLeft <= 15 ? '🟠 ' : '🟡 ';
