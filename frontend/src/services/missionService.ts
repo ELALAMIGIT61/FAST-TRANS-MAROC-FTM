@@ -832,6 +832,20 @@ export interface MissionDriverIdentity {
   front_file: string | null;
 }
 
+// Lot 3, suite de l'etape 3c (migration 102) : rappel des photos du vehicule a
+// afficher dans la fenetre « Nouvelle mission » (faux en cas d'erreur).
+export const PHOTOS_REMINDER_TEXT =
+  '📸 Ajoutez les photos de votre véhicule dans « Mes documents » : elles permettent au client de choisir votre offre.';
+
+export async function getMyPhotosReminder(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('driver_my_photos_reminder');
+  if (error) {
+    console.log('[FTM-DEBUG] Mission - Photos reminder error', { error: error.message });
+    return false;
+  }
+  return data === true;
+}
+
 export async function getMissionDriverIdentity(
   missionId: string
 ): Promise<{ identity: MissionDriverIdentity | null; error?: string }> {

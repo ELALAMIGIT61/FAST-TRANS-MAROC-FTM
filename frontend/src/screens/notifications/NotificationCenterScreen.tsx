@@ -142,7 +142,8 @@ export default function NotificationCenterScreen() {
       <Text style={styles.icon}>{NOTIF_ICONS[item.type] ?? '🔔'}</Text>
       <View style={styles.content}>
         <Text style={styles.title}>{item.title}</Text>
-        <Text style={styles.body} numberOfLines={2}>{item.body}</Text>
+        {/* Lot 3, suite de l'etape 3c : texte complet (le rappel des photos etait coupe) */}
+        <Text style={styles.body}>{item.body}</Text>
         <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
       </View>
       <TouchableOpacity

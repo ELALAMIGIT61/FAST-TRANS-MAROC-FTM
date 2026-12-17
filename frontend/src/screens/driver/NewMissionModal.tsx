@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING, BORDER_RADIUS } from '../../constants/theme';
-import { createMissionOffer, exactAddressHint, descriptionHint } from '../../services/missionService';
+import { createMissionOffer, exactAddressHint, descriptionHint, getMyPhotosReminder, PHOTOS_REMINDER_TEXT } from '../../services/missionService';
 import type { MissionSummary } from '../../services/missionService';
 import { cleanServerMessage } from '../../services/settingsService';
 import { formatCargo } from '../../utils/cargo';
@@ -41,6 +41,14 @@ export default function NewMissionModal({
   const [offeredPrice, setOfferedPrice] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const progressAnim = useRef(new Animated.Value(1)).current;
+  // Lot 3, suite de l'etape 3c (migration 102) : rappel des photos du vehicule
+  const [photosReminder, setPhotosReminder] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getMyPhotosReminder().then((due) => { if (active) setPhotosReminder(due); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!withCountdown) return;
@@ -161,6 +169,10 @@ export default function NewMissionModal({
             <Text style={styles.errorText}>{errorMessage}</Text>
           )}
 
+          {photosReminder && (
+            <Text style={styles.photosReminder}>{PHOTOS_REMINDER_TEXT}</Text>
+          )}
+
           <TextInput
             style={styles.priceInput}
             keyboardType="numeric"
@@ -194,6 +206,10 @@ export default function NewMissionModal({
 }
 
 const styles = StyleSheet.create({
+  photosReminder: {
+    backgroundColor: '#FFF3CD', borderWidth: 1, borderColor: '#F39C12', borderRadius: 8,
+    color: '#7A4A00', fontSize: 13, padding: 10, marginBottom: SPACING.sm,
+  },
   clientRecord: { textAlign: 'center', marginBottom: SPACING.xs },
   overlay: {
     flex: 1,
