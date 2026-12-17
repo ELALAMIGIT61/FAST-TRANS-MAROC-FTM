@@ -28,6 +28,7 @@ import {
   unsubscribeChannel,
 } from '../../services/realtimeService';
 import ClientRecordLine from '../../components/ClientRecordLine';
+import { DriverPhoto, PhotoViewer } from '../../components/client/DriverPhotos';
 
 // ─── DÉRIVATION D'ÉTAT PURE ─────────────────────────────────────────────────
 
@@ -121,6 +122,8 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
   const [counterPrice, setCounterPrice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Lot 3, etape 3c (C3) : photo agrandie
+  const [viewer, setViewer] = useState<{ url: string; title: string; subtitle: string } | null>(null);
   const channelRef = React.useRef<RealtimeChannel | null>(null);
   const hasResolvedRef = React.useRef(false);
 
@@ -329,19 +332,40 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
           )}
           {clientState.views.map(({ offer, state }) => (
             <View key={offer.id} style={styles.offerCard}>
-              <Text style={styles.offerPrice}>{offer.offered_price} DH</Text>
-              {driversInfo[offer.driver_id] && (
-                <Text style={styles.driverInfoText}>
-                  {[
-                    // A1 : libelle lisible au lieu du code interne (plateau)
-                    VEHICLE_LABELS[driversInfo[offer.driver_id].vehicle_category] ??
-                      driversInfo[offer.driver_id].vehicle_category,
-                    // A1 : capacite du camion, a ne pas confondre avec le poids du chargement
-                    driversInfo[offer.driver_id].vehicle_capacity_kg != null
-                      ? `capacité utile ${Number(driversInfo[offer.driver_id].vehicle_capacity_kg).toLocaleString('fr-FR')} kg`
-                      : null,
-                  ].filter(Boolean).join('  \u00b7  ')}
-                </Text>
+              {/* Lot 3, etape 3c (planche C, C1 et C2) : selfie « Visage », prenom,
+                  prix, photo de cote du vehicule (validee, sans plaque) */}
+              {driversInfo[offer.driver_id] ? (() => {
+                const info = driversInfo[offer.driver_id];
+                const name = info.first_name || 'Chauffeur';
+                const vehicleText = [
+                  // A1 : libelle lisible au lieu du code interne (plateau)
+                  VEHICLE_LABELS[info.vehicle_category] ?? info.vehicle_category,
+                  // A1 : capacite du camion, a ne pas confondre avec le poids du chargement
+                  info.vehicle_capacity_kg != null
+                    ? `capacité utile ${Number(info.vehicle_capacity_kg).toLocaleString('fr-FR')} kg`
+                    : null,
+                ].filter(Boolean).join('\n');
+                return (
+                  <View>
+                    <View style={styles.offerTop}>
+                      <DriverPhoto file={info.selfie_file} style={styles.avatar} placeholder="👤"
+                        onPress={(url) => setViewer({ url, title: name, subtitle: 'Photo du chauffeur' })} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.driverName}>{name}</Text>
+                        <Text style={styles.verifiedText}>✅ Identité vérifiée par FTM</Text>
+                      </View>
+                      <Text style={styles.offerPrice}>{offer.offered_price} DH</Text>
+                    </View>
+                    <View style={styles.vehicleRow}>
+                      <DriverPhoto file={info.side_file} style={styles.sidePhoto}
+                        placeholder={'Photo du véhicule pas encore disponible'} placeholderSmall
+                        onPress={(url) => setViewer({ url, title: name, subtitle: vehicleText.replace('\n', ' · ') })} />
+                      <Text style={[styles.driverInfoText, { flex: 1 }]}>{vehicleText}</Text>
+                    </View>
+                  </View>
+                );
+              })() : (
+                <Text style={styles.offerPrice}>{offer.offered_price} DH</Text>
               )}
               {reputations[offer.driver_id] && (
                 <View style={styles.reputationBox}>
@@ -423,6 +447,9 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
           )}
         </View>
       )}
+
+      <PhotoViewer url={viewer?.url ?? null} title={viewer?.title} subtitle={viewer?.subtitle}
+        onClose={() => setViewer(null)} />
 
       {role === 'driver' && driverState && (
         <View style={styles.section}>
@@ -520,6 +547,13 @@ const styles = StyleSheet.create({
   },
   offerPrice: { fontSize: 18, fontWeight: '700', color: COLORS.text },
   driverInfoText: { fontSize: 13, color: COLORS.textMuted ?? '#666' },
+  // Lot 3, etape 3c : haut de la carte d'une offre (planche C)
+  offerTop:     { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  avatar:       { width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: COLORS.primary },
+  driverName:   { fontSize: 16, fontWeight: '800', color: COLORS.text },
+  verifiedText: { fontSize: 12, color: '#198754', marginTop: 2 },
+  vehicleRow:   { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
+  sidePhoto:    { width: 112, height: 72, borderRadius: 8 },
   reputationBox: { gap: 2 },
   reviewText: { fontSize: 12, color: COLORS.text, fontStyle: 'italic' },
   actionRow: { flexDirection: 'row', gap: SPACING.sm },

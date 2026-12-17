@@ -30,6 +30,8 @@ import { formatCargo } from '../../utils/cargo';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { supabase } from '../../lib/supabaseClient';
 import BackButton from '../../components/BackButton';
+import { DriverPhoto, PhotoViewer } from '../../components/client/DriverPhotos';
+import type { MissionDriverIdentity } from '../../services/missionService';
 
 type RootStackParamList = {
   MissionTracking: { mission: Record<string, unknown> };
@@ -138,7 +140,9 @@ export default function MissionTrackingScreen({ route, navigation }: Props) {
   // Lot 5 (C1) : reperes, lus avec l'adresse exacte
   const [pickupLandmark, setPickupLandmark] = useState<string | null>(null);
   const [dropoffLandmark, setDropoffLandmark] = useState<string | null>(null);
-  const [driverIdentity, setDriverIdentity] = useState<{ first_name: string; license_plate: string } | null>(null);
+  const [driverIdentity, setDriverIdentity] = useState<MissionDriverIdentity | null>(null);
+  // Lot 3, etape 3c (C3) : photo agrandie
+  const [viewer, setViewer] = useState<{ url: string; subtitle: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -276,11 +280,23 @@ export default function MissionTrackingScreen({ route, navigation }: Props) {
             <Text style={styles.statusTitle}>Chauffeur trouvé !</Text>
             <View style={styles.driverCard}>
               <Text style={styles.driverName}>Chauffeur assigné</Text>
-              {driverIdentityText ? (
-                <Text style={styles.driverInfo}>{driverIdentityText}</Text>
+              {driverIdentity ? (
+                // Lot 3, etape 3c (C4) : selfie et photo avant, au meme moment que
+                // le prenom et la plaque (24 h avant le chargement)
+                <View>
+                  <View style={styles.identityRow}>
+                    <DriverPhoto file={driverIdentity.selfie_file} style={styles.identityAvatar} placeholder="👤"
+                      onPress={(url) => setViewer({ url, subtitle: 'Photo du chauffeur' })} />
+                    <Text style={styles.driverInfo}>{driverIdentityText}</Text>
+                  </View>
+                  {driverIdentity.front_file ? (
+                    <DriverPhoto file={driverIdentity.front_file} style={styles.frontPhoto} placeholder="🚚"
+                      onPress={(url) => setViewer({ url, subtitle: `Véhicule · ${driverIdentity.license_plate}` })} />
+                  ) : null}
+                </View>
               ) : (
                 <Text style={styles.driverInfo}>
-                  Son prénom et sa plaque s’afficheront 24 h avant le chargement.
+                  Son prénom, sa plaque et la photo de son véhicule s’afficheront 24 h avant le chargement.
                 </Text>
               )}
               <Text style={styles.driverInfo}>Mission N° {mission.mission_number}</Text>
@@ -397,6 +413,8 @@ export default function MissionTrackingScreen({ route, navigation }: Props) {
     <View style={styles.screen}>
       <BackButton />
       <View style={styles.container}>{renderStatus()}</View>
+      <PhotoViewer url={viewer?.url ?? null} title={driverIdentity?.first_name} subtitle={viewer?.subtitle}
+        onClose={() => setViewer(null)} />
       {cancelModal && (
         <CancelReasonModal
           lateHours={cancelModal.lateHours}
@@ -448,6 +466,10 @@ const styles = StyleSheet.create({
   },
   driverName: { fontSize: 18, fontWeight: '700', color: COLORS.text },
   driverInfo: { fontSize: 14, color: COLORS.textSecondary },
+  // Lot 3, etape 3c : selfie et photo avant du chauffeur
+  identityRow:    { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 6 },
+  identityAvatar: { width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: COLORS.primary },
+  frontPhoto:     { width: '100%', height: 170, borderRadius: 10, marginVertical: 6 },
   callButton: {
     width: '100%',
     backgroundColor: COLORS.primary,

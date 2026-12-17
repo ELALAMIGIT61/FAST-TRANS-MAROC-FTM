@@ -823,16 +823,30 @@ export async function getMissionExactLocation(
 }
 
 // Prenom et plaque du chauffeur, pour le client, au prelevement de la commission
+// Lot 3, etape 3c (migration 101) : + selfie « Visage » et photo avant (validees),
+// donnes comme le prenom et la plaque, 24 h avant le chargement.
+export interface MissionDriverIdentity {
+  first_name: string;
+  license_plate: string;
+  selfie_file: string | null;
+  front_file: string | null;
+}
+
 export async function getMissionDriverIdentity(
   missionId: string
-): Promise<{ identity: { first_name: string; license_plate: string } | null; error?: string }> {
+): Promise<{ identity: MissionDriverIdentity | null; error?: string }> {
   const { data, error } = await supabase.rpc('get_mission_driver_identity', { p_mission_id: missionId });
   if (error) {
     console.log('[FTM-DEBUG] Mission - Driver identity error', { missionId, error: error.message });
     return { identity: null, error: error.message };
   }
   const row = Array.isArray(data) ? data[0] : null;
-  return { identity: row ? { first_name: row.first_name, license_plate: row.license_plate } : null };
+  return {
+    identity: row ? {
+      first_name: row.first_name, license_plate: row.license_plate,
+      selfie_file: row.selfie_file ?? null, front_file: row.front_file ?? null,
+    } : null,
+  };
 }
 
 // Texte affiche au chauffeur tant que l'adresse exacte n'est pas visible
@@ -880,6 +894,10 @@ export interface OfferDriverInfo {
   vehicle_capacity_kg: number | null;
   rating_average: number | null;
   total_missions: number | null;
+  // Lot 3, etape 3c (migration 101) : prenom et photos validees montrees au client
+  first_name?: string | null;
+  selfie_file?: string | null;
+  side_file?: string | null;
 }
 
 export async function getClientOfferDrivers(
