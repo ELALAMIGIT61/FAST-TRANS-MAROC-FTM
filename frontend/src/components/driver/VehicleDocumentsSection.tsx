@@ -16,6 +16,7 @@ import {
   DriverDocumentsData, RegistryDocument, RegistryDocumentType, REGISTRY_LABELS,
   VEHICLE_DOCUMENT_TYPES, OWNER_DOCUMENT_TYPES,
   TECHNICAL_INSPECTION_NOTE, OWNER_AUTHORIZATION_NOTE, VEHICLE_PHOTOS_NOTE, addYearIso,
+  vehiclePhotosAdvised, VEHICLE_PHOTOS_ADVISED_BADGE, VEHICLE_PHOTOS_ADVISED_NOTE,
 } from '../../services/documentService';
 import DocumentFaces from './DocumentFaces';
 import DateOnlyField, { todayIsoDate, formatIsoDateFr } from '../DateOnlyField';
@@ -195,7 +196,8 @@ export default function VehicleDocumentsSection({ onChanged }: Props) {
 
   function renderDocument(t: RegistryDocumentType) {
     const doc = docOf(t);
-    const cfg = documentBadge(doc);
+    const advised = t === 'vehicle_photos' && vehiclePhotosAdvised(data, doc);   // lot 4, F4
+    const cfg = advised ? VEHICLE_PHOTOS_ADVISED_BADGE : documentBadge(doc);
     const lbl = REGISTRY_LABELS[t];
     const infoType: InfoType | null =
       t === 'vehicle_registration' || t === 'insurance' || t === 'technical_inspection' || t === 'owner_authorization'
@@ -219,6 +221,7 @@ export default function VehicleDocumentsSection({ onChanged }: Props) {
         {t === 'technical_inspection' && firstService ? (
           <Text style={styles.hint}>Visite technique exigée à partir du {addYearIso(firstService)}.</Text>
         ) : null}
+        {advised ? <Text style={styles.advised}>{VEHICLE_PHOTOS_ADVISED_NOTE}</Text> : null}
         {t === 'vehicle_photos' ? <Text style={styles.hint}>{VEHICLE_PHOTOS_NOTE}</Text> : null}
         {t === 'owner_authorization' ? <Text style={styles.hint}>{OWNER_AUTHORIZATION_NOTE}</Text> : null}
 
@@ -274,6 +277,7 @@ const styles = StyleSheet.create({
   statusBadge: { fontSize: 13, fontWeight: '600' },
   detail:      { fontSize: 13, color: '#555', marginBottom: 4 },
   hint:        { fontSize: 12, color: '#666', fontStyle: 'italic', marginBottom: 6 },
+  advised:     { fontSize: 13, color: '#E67E22', fontWeight: '600', marginBottom: 6 },
   reason:      { fontSize: 13, color: '#DC3545', fontWeight: '600', marginBottom: 6 },
   linkBtn:     { marginTop: 4, alignSelf: 'flex-start', paddingVertical: 4 },
   linkBtnText: { color: '#DC3545', fontWeight: '600', fontSize: 13 },

@@ -15,6 +15,7 @@ interface DateOnlyFieldProps {
   maxDate?: string;                 // 'YYYY-MM-DD' inclus
   hint?:    string | null;
   error?:   string | null;
+  openOn?:  string;                 // 'YYYY-MM-DD' : date affichee a l'ouverture si vide (lot 4, F1)
 }
 
 export function toIsoDate(d: Date): string {
@@ -28,6 +29,13 @@ export function todayIsoDate(): string {
   return toIsoDate(new Date());
 }
 
+// Lot 4 (F1) : date du jour, N annees plus tot (ouverture du calendrier de la date de naissance)
+export function yearsAgoIsoDate(years: number): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - years);
+  return toIsoDate(d);
+}
+
 export function formatIsoDateFr(value: string | null | undefined): string {
   if (!value) return '';
   const [y, m, d] = value.slice(0, 10).split('-');
@@ -39,7 +47,7 @@ function isoToLocalDate(value: string): Date {
   return new Date(y, m - 1, d);
 }
 
-function DateOnlyField({ label, value, onChange, minDate, maxDate, hint, error }: DateOnlyFieldProps) {
+function DateOnlyField({ label, value, onChange, minDate, maxDate, hint, error, openOn }: DateOnlyFieldProps) {
   const [showPicker, setShowPicker] = useState(false);
 
   if (Platform.OS === 'web') {
@@ -85,7 +93,7 @@ function DateOnlyField({ label, value, onChange, minDate, maxDate, hint, error }
 
       {showPicker && (
         <DateTimePicker
-          value={value ? isoToLocalDate(value) : new Date()}
+          value={value ? isoToLocalDate(value) : (openOn ? isoToLocalDate(openOn) : new Date())}
           mode="date"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           minimumDate={minDate ? isoToLocalDate(minDate) : undefined}

@@ -79,7 +79,7 @@ export default function DocumentUploadScreen({ navigation, route }: Props) {
       <StepProgress step={5} />
 
       <Text style={styles.title}>Pièces du véhicule</Text>
-      <Text style={styles.subtitle}>Format : Photo ou PDF (5 MB max)</Text>
+      <Text style={styles.subtitle}>Format : Photo ou PDF (5 Mo au plus)</Text>
       <Text style={styles.noteYellow}>{PHOTO_QUALITY_NOTE}</Text>
 
       {types.map(t => {

@@ -19,6 +19,8 @@ import {
   ActivityIndicator,
   Linking,
   ScrollView,
+  Platform,
+  Image,
 } from 'react-native';
 import { showMessage } from '../../utils/dialogs';
 import { COLORS } from '../../constants/theme';
@@ -61,11 +63,26 @@ function inspectionRequiredFrom(firstServiceDate: string): string {
   return addYearIso(firstServiceDate.slice(0, 10));
 }
 
-async function openFile(file: string) {
+// Lot 4 (F7, choix b) : une photo s'ouvre dans l'application (fenetre
+// d'agrandissement) ; un PDF s'ouvre dans le navigateur.
+function isImageFile(file: string): boolean {
+  return /\.(jpe?g|png)$/i.test(file.split('?')[0]);
+}
+
+async function openFile(file: string, onImage?: (url: string) => void) {
   const link = await getDocumentFileLink(file);
   if (link.error || !link.url) {
     showMessage('Ouverture impossible', link.error ?? "Le document n'a pas pu être ouvert.");
     return;
+  }
+  if (onImage && isImageFile(file)) {
+    onImage(link.url);
+    return;
+  }
+  // Lot 4 (F7) : sur ordinateur, toujours le meme onglet « Document FTM »
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const w = window.open(link.url, 'ftm-document');
+    if (w) { w.focus(); return; }
   }
   Linking.openURL(link.url);
 }
@@ -77,6 +94,8 @@ export default function DocumentReviewScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DriverDocumentsData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  // Lot 4 (F7, choix b) : photo agrandie dans l'application
+  const [viewer, setViewer] = useState<{ url: string; title: string } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectTarget, setRejectTarget] = useState<RegistryDocumentType | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -241,14 +260,14 @@ export default function DocumentReviewScreen() {
 
         <View style={styles.faceButtons}>
           {(doc ? orderedFiles(doc) : []).map(f => (
-            <TouchableOpacity key={f.side} style={styles.faceBtn} onPress={() => openFile(f.file)}>
+            <TouchableOpacity key={f.side} style={styles.faceBtn} onPress={() => openFile(f.file, url => setViewer({ url, title: `${REGISTRY_LABELS[t].fr} — ${sideLabel(t, f.side)}` }))}>
               <Text style={styles.faceBtnText}>
                 🔍 {sideLabel(t, f.side)}
               </Text>
             </TouchableOpacity>
           ))}
           {t === 'selfies' && cinRecto ? (
-            <TouchableOpacity style={styles.faceBtn} onPress={() => openFile(cinRecto.file)}>
+            <TouchableOpacity style={styles.faceBtn} onPress={() => openFile(cinRecto.file, url => setViewer({ url, title: "Carte d'identité (CIN) — Recto" }))}>
               <Text style={styles.faceBtnText}>🔍 CIN recto</Text>
             </TouchableOpacity>
           ) : null}
@@ -369,6 +388,17 @@ export default function DocumentReviewScreen() {
             </>
           ) : null}
         </ScrollView>
+        <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
+          <View style={styles.viewerBg}>
+            <View style={styles.viewerBox}>
+              <TouchableOpacity onPress={() => setViewer(null)} style={styles.viewerClose}>
+                <Text style={styles.viewerCloseText}>× Fermer</Text>
+              </TouchableOpacity>
+              {viewer ? <Text style={styles.viewerTitle}>{viewer.title}</Text> : null}
+              {viewer ? <Image source={{ uri: viewer.url }} style={styles.viewerImage} resizeMode="contain" /> : null}
+            </View>
+          </View>
+        </Modal>
       </Modal>
     </View>
   );
@@ -469,4 +499,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   confirmRejectText: { color: '#FFF', fontWeight: '700', fontSize: 13 },
+  viewerBg:        { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 12 },
+  viewerBox:       { backgroundColor: '#fff', borderRadius: 14, padding: 14 },
+  viewerClose:     { alignSelf: 'flex-end', paddingVertical: 4 },
+  viewerCloseText: { color: '#888', fontSize: 16 },
+  viewerTitle:     { fontSize: 16, fontWeight: '700', color: '#1A1A2E' },
+  viewerImage:     { width: '100%', height: 460, borderRadius: 10, marginTop: 10, backgroundColor: '#F1F3F5' },
 });

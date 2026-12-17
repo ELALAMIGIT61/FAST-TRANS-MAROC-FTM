@@ -17,6 +17,7 @@ import NewMissionModal from './NewMissionModal';
 import NotificationBell from '../../components/NotificationBell';
 import { signOutAndUnregisterDevice as handleSignOut } from '../../services/pushSetup';
 import { getDriverOpenMissions } from '../../services/missionService';
+import { getMyDocuments, displayFirstName } from '../../services/documentService';
 import { getMyWalletStatus, cleanServerMessage, type MyWalletStatus } from '../../services/settingsService';
 import type { Mission, VehicleCategory } from '../../services/missionService';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -50,6 +51,15 @@ export default function DriverHomeScreen({ route, navigation }: Props) {
     navigation as unknown as Parameters<typeof usePendingNavigation>[1]
   );
   const [isAvailable, setIsAvailable] = useState(false);
+  // Lot 4 (F3) : « Bonjour, » suivi du prenom (relu a chaque retour sur l'accueil)
+  const [firstName, setFirstName] = useState('');
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    getMyDocuments().then(r => {
+      if (active && r.data) setFirstName(displayFirstName(r.data.first_name, r.data.full_name));
+    });
+    return () => { active = false; };
+  }, []));
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [walletError, setWalletError] = useState(false);
   // A1 (migration 074) : solde disponible (commissions a venir deduites),
@@ -366,7 +376,7 @@ export default function DriverHomeScreen({ route, navigation }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Bonjour, Chauffeur</Text>
+          <Text style={styles.greeting}>{firstName ? `Bonjour, ${firstName}` : 'Bonjour'}</Text>
           {/* A1 : libelle lisible au lieu du code interne (plateau) */}
           <Text style={styles.vehicleInfo}>{VEHICLE_LABELS[vehicleCategory] ?? vehicleCategory}</Text>
         </View>

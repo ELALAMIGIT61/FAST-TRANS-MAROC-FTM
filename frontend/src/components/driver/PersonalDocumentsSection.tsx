@@ -17,12 +17,12 @@ import {
 } from 'react-native';
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import {
-  getMyDocuments, saveNameAndCities, saveDocumentInfo, uploadDocumentFace,
+  getMyDocuments, saveNameAndCities, saveDocumentInfo, uploadDocumentFace, firstNameToSave, formatFirstName, SELFIE_SHOWN_NOTE,
   getDocumentFileLink, pickSelfieFromCamera, pickDocument, pickImageFromCamera,
   DriverDocumentsData, RegistryDocument, RegistryDocumentType,
   REGISTRY_LABELS, SIDE_LABELS, DOCUMENT_SIDES,
 } from '../../services/documentService';
-import DateOnlyField, { todayIsoDate, formatIsoDateFr } from '../DateOnlyField';
+import DateOnlyField, { todayIsoDate, formatIsoDateFr, yearsAgoIsoDate } from '../DateOnlyField';
 import CityPicker from '../CityPicker';
 import { COLORS } from '../../constants/theme';
 
@@ -107,7 +107,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
       setIdentityError('Saisissez votre nom et votre prénom, comme sur votre CIN.');
       return;
     }
-    const first = draftFirst.trim().replace(/\s+/g, ' ');
+    const first = firstNameToSave(draftFirst, data?.first_name);   // lot 4, F5
     if (first.length < 2) {
       setIdentityError('Saisissez votre prénom, comme sur votre CIN.');
       return;
@@ -275,6 +275,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
               </View>
             )}
           </View>
+          {isSelfie && side === 'visage' ? <Text style={styles.hint}>{SELFIE_SHOWN_NOTE}</Text> : null}
         </View>
       );
     });
@@ -294,7 +295,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
         />
         {t === 'cin' ? (
           <DateOnlyField label="Date de naissance" value={draftBirth} onChange={setDraftBirth}
-            maxDate={todayIsoDate()} />
+            maxDate={todayIsoDate()} openOn={yearsAgoIsoDate(30)} />
         ) : null}
         <DateOnlyField label="Date d'expiration" value={draftExpiry} onChange={setDraftExpiry}
           minDate={todayIsoDate()} />
@@ -372,7 +373,7 @@ export default function PersonalDocumentsSection({ onChanged }: Props) {
           {data.full_name ?? ''}{data.phone_number ? `  ·  ${data.phone_number}` : ''}
         </Text>
         <Text style={data.first_name ? styles.detail : styles.reason}>
-          Prénom : {data.first_name ?? 'à compléter'}
+          Prénom : {data.first_name ? formatFirstName(data.first_name) : 'à compléter'}
         </Text>
         <Text style={styles.detail}>
           Villes d'activité : {data.activity_cities.length > 0 ? data.activity_cities.join(', ') : 'à choisir'}

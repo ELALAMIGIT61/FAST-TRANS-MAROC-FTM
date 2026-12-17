@@ -7,142 +7,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { readLocalFileBytes } from './fileUploadService';
 import { cleanServerMessage } from './settingsService';
 
-export const DOCUMENT_TYPES = {
-  DRIVER_LICENSE:       'driver_license',
-  VEHICLE_REGISTRATION: 'vehicle_registration',
-  INSURANCE:            'insurance',
-  TECHNICAL_INSPECTION: 'technical_inspection',
-} as const;
-
-export type DocumentType = typeof DOCUMENT_TYPES[keyof typeof DOCUMENT_TYPES];
-
-export const DOCUMENT_LABELS: Record<
-  DocumentType,
-  { fr: string; ar: string; icon: string }
-> = {
-  driver_license: {
-    fr:   'Permis de conduire',
-    ar:   'رخصة السياقة',
-    icon: '🪪',
-  },
-  vehicle_registration: {
-    fr:   'Carte grise',
-    ar:   'بطاقة تقنية',
-    icon: '📄',
-  },
-  insurance: {
-    fr:   'Assurance',
-    ar:   'التأمين',
-    icon: '🛡️',
-  },
-  technical_inspection: {
-    fr:   'Visite technique',
-    ar:   'المعاينة التقنية',
-    icon: '🔧',
-  },
-};
-
-export interface UploadResult {
-  success?: boolean;
-  url?: string;
-  path?: string;
-  error?: string;
-}
-
-/**
- * Upload a document file to Supabase Storage.
- */
-export async function uploadDocument(
-  driverId: string,
-  docType: DocumentType,
-  fileUri: string,
-  mimeType: string
-): Promise<UploadResult> {
-  console.log('[FTM-DEBUG] Document - Upload start', { driverId, docType, mimeType });
-
-  // Correction de l'envoi des fichiers : lecture en octets, comme les messages vocaux
-  const read = await readLocalFileBytes(fileUri);
-  if (read.error || !read.bytes) {
-    return { error: read.error ?? 'Le fichier choisi ne peut pas être lu.' };
-  }
-  const bytes = read.bytes;
-
-  const extension = mimeType === 'application/pdf' ? 'pdf' : 'jpg';
-  const filePath  = `${driverId}/${docType}.${extension}`;
-
-  const { data, error: uploadError } = await supabase.storage
-    .from('driver-documents')
-    .upload(filePath, bytes.buffer as ArrayBuffer, { contentType: mimeType, upsert: true });
-
-  if (uploadError) {
-    console.log('[FTM-DEBUG] Document - Upload error', { docType, error: uploadError.message });
-    // Petites corrections du 24/11/2026 : message clair, le detail reste dans le journal
-    return { error: `L'envoi du document « ${DOCUMENT_LABELS[docType]?.fr ?? docType} » a échoué. Vérifiez votre connexion et réessayez.` };
-  }
-
-  console.log('[FTM-DEBUG] Document - Upload success', { docType, path: data.path });
-
-  const { data: signedData, error: signError } = await supabase.storage
-    .from('driver-documents')
-    .createSignedUrl(filePath, 365 * 24 * 3600);
-
-  if (signError) {
-    console.log('[FTM-DEBUG] Document - Signed URL error', { error: signError.message });
-    return { error: "Le document a été envoyé mais n'a pas pu être enregistré. Réessayez." };
-  }
-
-  console.log('[FTM-DEBUG] Document - Signed URL created', {
-    docType,
-    url: signedData.signedUrl.substring(0, 60) + '...',
-  });
-
-  return { success: true, url: signedData.signedUrl, path: filePath };
-}
-
-/**
- * Save the signed URL into the drivers table.
- */
-export async function saveDocumentUrl(
-  driverId: string,
-  docType: DocumentType,
-  url: string
-): Promise<{ success?: boolean; error?: string }> {
-  const columnMap: Record<DocumentType, string> = {
-    driver_license:       'driver_license_url',
-    vehicle_registration: 'vehicle_registration_url',
-    insurance:            'insurance_url',
-    technical_inspection: 'technical_inspection_url',
-  };
-
-  const column = columnMap[docType];
-  if (!column) {
-    console.log('[FTM-DEBUG] Document - Unknown docType', { docType });
-    return { error: 'Type de document inconnu.' };
-  }
-
-  console.log('[FTM-DEBUG] Document - Saving URL to drivers', { driverId, column });
-
-  // Fiche du 26/11/2026 : on verifie qu'une ligne a bien ete modifiee, comme
-  // pour le remplacement (une ecriture bloquee par RLS echoue en silence :
-  // 0 ligne, aucune erreur).
-  const { data, error } = await supabase
-    .from('drivers')
-    .update({ [column]: url })
-    .eq('id', driverId)
-    .select('id');
-
-  if (error) {
-    console.log('[FTM-DEBUG] Document - Save URL error', { error: error.message });
-    return { error: cleanServerMessage(error.message) };
-  }
-  if (!data || data.length !== 1) {
-    console.log('[FTM-DEBUG] Document - Save URL: no row updated', { driverId, docType });
-    return { error: "Le document n'a pas pu être enregistré. Réessayez." };
-  }
-
-  console.log('[FTM-DEBUG] Document - URL saved successfully', { driverId, docType });
-  return { success: true };
-}
+// Lot 4 (Q53) : anciennes fonctions des colonnes de la fiche du chauffeur retirees
+// (plus appelees depuis les lots 2 et 3 ; tout passe par le registre).
 
 /**
  * Launch the native picker (camera/gallery/file) and return uri + mimeType.
@@ -184,7 +50,7 @@ export async function pickImageFromCamera(): Promise<{
 
   const result = await ImagePicker.launchCameraAsync({
     mediaTypes: ImagePicker.MediaTypeOptions.Images,
-    quality: 0.85,
+    quality: 0.6,   // lot 4 (F8, Q51 a) : photos moins lourdes (limite de 5 Mo)
     allowsEditing: false,
   });
 
@@ -196,106 +62,6 @@ export async function pickImageFromCamera(): Promise<{
     mimeType: 'image/jpeg',
     name:     'photo.jpg',
   };
-}
-
-/**
- * Volet 4b-5 — Enregistre le remplacement d'un document en UNE seule ecriture :
- * lien du fichier + nouvelle date d'expiration (+ date de 1re mise en circulation
- * pour la carte grise) + statut remis a 'pending'.
- * A appeler UNIQUEMENT apres un upload reussi.
- * Cote base (migration 043) : le document repasse en attente et le chauffeur
- * devient indisponible jusqu'a la validation de l'administrateur.
- * Verifie qu'une ligne a bien ete modifiee (une ecriture bloquee par RLS
- * echoue en silence : 0 ligne, aucune erreur).
- */
-export async function saveDocumentReplacement(
-  driverId: string,
-  docType: DocumentType,
-  url: string,
-  expiry: string,
-  firstServiceDate?: string | null,
-  insuranceNumber?: string | null
-): Promise<{ success?: boolean; error?: string }> {
-  const columns: Record<DocumentType, { url: string; expiry: string; verified: string }> = {
-    driver_license:       { url: 'driver_license_url',       expiry: 'driver_license_expiry',       verified: 'driver_license_verified' },
-    vehicle_registration: { url: 'vehicle_registration_url', expiry: 'vehicle_registration_expiry', verified: 'vehicle_registration_verified' },
-    insurance:            { url: 'insurance_url',            expiry: 'insurance_expiry',            verified: 'insurance_verified' },
-    technical_inspection: { url: 'technical_inspection_url', expiry: 'technical_inspection_expiry', verified: 'technical_inspection_verified' },
-  };
-
-  const col = columns[docType];
-  if (!col) {
-    console.log('[FTM-DEBUG] Document - Unknown docType', { docType });
-    return { error: 'Type de document inconnu.' };
-  }
-
-  const update: Record<string, string> = {
-    [col.url]:      url,
-    [col.expiry]:   expiry,
-    [col.verified]: 'pending',
-  };
-  if (docType === 'vehicle_registration' && firstServiceDate) {
-    update.vehicle_first_service_date = firstServiceDate;
-  }
-  // Nouvelle assurance : le numero de police est enregistre avec le document
-  if (docType === 'insurance' && insuranceNumber) {
-    update.insurance_number = insuranceNumber;
-  }
-
-  console.log('[FTM-DEBUG] Document - Saving replacement', { driverId, docType, expiry, firstServiceDate });
-
-  const { data, error } = await supabase
-    .from('drivers')
-    .update(update)
-    .eq('id', driverId)
-    .select('id');
-
-  if (error) {
-    console.log('[FTM-DEBUG] Document - Save replacement error', { error: error.message });
-    return { error: cleanServerMessage(error.message) };
-  }
-  if (!data || data.length !== 1) {
-    console.log('[FTM-DEBUG] Document - Save replacement: no row updated', { driverId, docType });
-    return { error: "Le document n'a pas pu être enregistré (aucune ligne modifiée)." };
-  }
-
-  console.log('[FTM-DEBUG] Document - Replacement saved', { driverId, docType });
-  return { success: true };
-}
-
-/**
- * Volet 4b-5 — Inscription (etape 2) : enregistre les 2 dates de la carte grise
- * (expiration + 1re mise en circulation). Appelee juste apres saveDriverDocuments
- * (driverService.ts, non modifie). Verifie qu'une ligne a bien ete modifiee
- * (une ecriture bloquee par RLS echoue en silence : 0 ligne, aucune erreur).
- */
-export async function saveRegistrationDates(
-  driverId: string,
-  expiry: string,
-  firstServiceDate: string
-): Promise<{ success?: boolean; error?: string }> {
-  console.log('[FTM-DEBUG] Document - Saving registration dates', { driverId, expiry, firstServiceDate });
-
-  const { data, error } = await supabase
-    .from('drivers')
-    .update({
-      vehicle_registration_expiry: expiry,
-      vehicle_first_service_date:  firstServiceDate,
-    })
-    .eq('id', driverId)
-    .select('id');
-
-  if (error) {
-    console.log('[FTM-DEBUG] Document - Save registration dates error', { error: error.message });
-    return { error: cleanServerMessage(error.message) };
-  }
-  if (!data || data.length !== 1) {
-    console.log('[FTM-DEBUG] Document - Save registration dates: no row updated', { driverId });
-    return { error: "Les dates de la carte grise n'ont pas pu être enregistrées (aucune ligne modifiée)." };
-  }
-
-  console.log('[FTM-DEBUG] Document - Registration dates saved', { driverId });
-  return { success: true };
 }
 
 /**
@@ -485,6 +251,38 @@ export const VEHICLE_PHOTOS_NOTE =
   "Avant : la plaque doit être lisible. Côté : le véhicule en entier. " +
   "La photo de côté (sans plaque) pourra être montrée aux clients.";
 
+// Lot 4 (F5, Q50) : prenom avec une majuscule au debut de chaque partie
+// (« SIX » -> « Six », « fatima-zahra » -> « Fatima-Zahra », « m'barek » -> « M'barek »).
+export function formatFirstName(name: string | null | undefined): string {
+  const v = (name ?? '').trim();
+  if (!v) return '';
+  return v.toLowerCase().replace(/(^|[\s\-])(\S)/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
+// Prenom a enregistrer : mis en forme, sauf s'il ne differe du prenom deja
+// enregistre que par les majuscules (on garde alors l'ancien : pas de CIN remise
+// en attente pour une simple mise en forme).
+export function firstNameToSave(typed: string, stored: string | null | undefined): string {
+  const t = typed.trim().replace(/\s+/g, ' ');
+  if (stored && t.toLowerCase() === stored.toLowerCase()) return stored;
+  return formatFirstName(t);
+}
+
+// Prenom montre (champ « Prénom », a defaut premier mot du nom complet), mis en forme
+export function displayFirstName(firstName: string | null | undefined, fullName?: string | null): string {
+  const v = (firstName ?? '').trim() || (fullName ?? '').trim().split(/\s+/)[0] || '';
+  return formatFirstName(v);
+}
+
+// Lot 4 (F4) : chauffeur deja valide une fois (dossier_validated_at) dont les
+// photos du vehicule manquent : elles ne bloquent pas, elles sont « conseillees ».
+export const VEHICLE_PHOTOS_ADVISED_NOTE = 'Elles permettent au client de choisir votre offre.';
+export const VEHICLE_PHOTOS_ADVISED_BADGE = { label: 'Conseillées', color: '#E67E22', icon: '📸' };
+export function vehiclePhotosAdvised(data: DriverDocumentsData | null | undefined, doc: RegistryDocument | undefined): boolean {
+  if (!data?.dossier_validated_at) return false;
+  return !doc || (doc.status !== 'rejected' && doc.missing_sides.length > 0);
+}
+
 export function addYearIso(isoDate: string): string {
   const [y, m, d] = isoDate.slice(0, 10).split('-');
   return `${d}/${m}/${Number(y) + 1}`;
@@ -492,6 +290,8 @@ export function addYearIso(isoDate: string): string {
 
 export const PHOTO_QUALITY_NOTE =
   '📷 Prenez des photos nettes des pièces originales (pas de photocopie), en entier et bien lisibles.';
+// Lot 4 (Q48) : sous le selfie « Visage »
+export const SELFIE_SHOWN_NOTE = 'Cette photo est montrée aux clients avec votre prénom.';
 export const DOCUMENTS_PURPOSE_NOTE =
   '🔒 Vos documents servent uniquement à vérifier votre identité et votre véhicule.';
 
@@ -630,7 +430,7 @@ export async function pickSelfieFromCamera(): Promise<{ uri: string; mimeType: s
   if (!permission.granted) return null;
   const result = await ImagePicker.launchCameraAsync({
     mediaTypes:    ImagePicker.MediaTypeOptions.Images,
-    quality:       0.85,
+    quality:       0.6,   // lot 4 (F8, Q51 a)
     allowsEditing: false,
     cameraType:    ImagePicker.CameraType.front,
   });

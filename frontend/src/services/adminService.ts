@@ -4,62 +4,8 @@ import { cleanServerMessage } from './settingsService';
 // Lot 2 (etape 2b) : tous les documents du registre (CIN, selfies, permis, vehicule...)
 type DocumentType = string;
 
-export async function getPendingDrivers() {
-  console.log('[FTM-DEBUG] Admin - Fetching pending drivers');
-
-  const { data, error } = await supabase
-    .from('drivers')
-    .select(`
-      id,
-      profile_id,
-      vehicle_category,
-      vehicle_brand,
-      vehicle_model,
-      license_plate,
-      vehicle_capacity_kg,
-      driver_license_number,
-      driver_license_expiry,
-      driver_license_verified,
-      driver_license_url,
-      vehicle_registration_number,
-      vehicle_registration_verified,
-      vehicle_registration_url,
-      vehicle_registration_expiry,
-      vehicle_first_service_date,
-      insurance_number,
-      insurance_expiry,
-      insurance_verified,
-      insurance_url,
-      technical_inspection_expiry,
-      technical_inspection_verified,
-      technical_inspection_url,
-      is_verified,
-      created_at,
-      profiles (
-        id,
-        full_name,
-        phone_number,
-        language_preference,
-        is_active,
-        created_at
-      )
-    `)
-    .or(
-      'driver_license_verified.eq.pending,' +
-      'vehicle_registration_verified.eq.pending,' +
-      'insurance_verified.eq.pending,' +
-      'technical_inspection_verified.eq.pending'
-    )
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    console.log('[FTM-DEBUG] Admin - Fetch pending drivers error', { error: error.message });
-    return { error };
-  }
-
-  console.log('[FTM-DEBUG] Admin - Pending drivers fetched', { count: data?.length || 0 });
-  return { success: true, drivers: (data ?? []) as unknown[] };
-}
+// Lot 4 (Q53) : ancienne liste des chauffeurs « en attente » (anciennes colonnes)
+// retiree ; la liste « Documents en attente » lit le registre.
 
 // Migration 084 : le serveur fait l'action ET envoie la notification au chauffeur
 // (« Document validé », et « Dossier complet validé » quand tout est approuvé ;
@@ -138,12 +84,6 @@ export async function getAllDrivers(filter: string = 'all') {
     .order('created_at', { ascending: false });
 
   if (filter === 'verified') query = query.eq('is_verified', true);
-  if (filter === 'pending') {
-    query = query.or(
-      'driver_license_verified.eq.pending,vehicle_registration_verified.eq.pending,' +
-      'insurance_verified.eq.pending,technical_inspection_verified.eq.pending'
-    );
-  }
 
   const { data, error } = await query;
 
@@ -247,6 +187,7 @@ export async function getAdminStats() {
     { data: commissionData },
     { count: pendingTransactions },
     { count: unreconciledTransactions },
+    { data: reviewList },
   ] = await Promise.all([
     supabase.from('missions').select('*', { count: 'exact', head: true }),
     supabase.from('missions').select('*', { count: 'exact', head: true }).eq('status', 'completed'),
@@ -256,6 +197,8 @@ export async function getAdminStats() {
     supabase.from('transactions').select('amount').eq('transaction_type', 'commission').eq('status', 'completed'),
     supabase.from('transactions').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('transactions').select('*', { count: 'exact', head: true }).eq('status', 'completed').is('bank_reconciled_at', null).not('metadata->>payment_method', 'eq', 'cash_agent'),
+    // Lot 4 (F6) : meme source que la liste « Documents en attente »
+    supabase.rpc('admin_document_review_list'),
   ]);
 
   const totalCommissions = commissionData?.reduce((sum: number, tx: { amount: string }) => sum + parseFloat(tx.amount), 0) || 0;
@@ -268,7 +211,7 @@ export async function getAdminStats() {
       : '0%',
     totalDrivers,
     verifiedDrivers,
-    pendingDrivers: (totalDrivers ?? 0) - (verifiedDrivers ?? 0),
+    pendingDrivers: Array.isArray(reviewList) ? reviewList.length : 0,
     totalClients,
     totalCommissionsDH: totalCommissions.toFixed(2),
     pendingTransactions: pendingTransactions ?? 0,

@@ -25,16 +25,16 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LogoutButton from '../../../components/LogoutButton';
 import StepProgress from '../../../components/driver/StepProgress';
-import DateOnlyField, { todayIsoDate } from '../../../components/DateOnlyField';
+import DateOnlyField, { todayIsoDate, yearsAgoIsoDate } from '../../../components/DateOnlyField';
 import CityPicker from '../../../components/CityPicker';
 import { showMessage, confirmAction } from '../../../utils/dialogs';
 import {
-  startDriverRegistration, getMyDocuments, saveNameAndCities, saveDocumentInfo,
+  startDriverRegistration, getMyDocuments, saveNameAndCities, saveDocumentInfo, firstNameToSave,
   uploadDocumentFace, getDocumentFileLink, pickSelfieFromCamera, pickDocument,
   pickImageFromCamera, ageFromBirthDate,
   DriverDocumentsData, RegistryDocument, RegistryDocumentType,
   REGISTRY_LABELS, SIDE_LABELS, DOCUMENT_SIDES,
-  PHOTO_QUALITY_NOTE, DOCUMENTS_PURPOSE_NOTE,
+  PHOTO_QUALITY_NOTE, DOCUMENTS_PURPOSE_NOTE, SELFIE_SHOWN_NOTE,
 } from '../../../services/documentService';
 import { COLORS } from '../../../constants/theme';
 
@@ -69,6 +69,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
   // Étape 1 « Vous »
   const [fullName,      setFullName]      = useState('');
   const [firstName,     setFirstName]     = useState('');
+  const [storedFirst,   setStoredFirst]   = useState<string | null>(null);   // lot 4, F5
   const [cities,        setCities]        = useState<string[]>([]);
   const [cinNumber,     setCinNumber]     = useState('');
   const [birthDate,     setBirthDate]     = useState<string | null>(null);
@@ -102,6 +103,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
       const docOf = (t: RegistryDocumentType) => d.documents.find(x => x.document_type === t);
       setFullName(d.full_name ?? '');
       setFirstName(d.first_name ?? '');
+      setStoredFirst(d.first_name ?? null);
       setCities(d.activity_cities ?? []);
       setCinNumber(docOf('cin')?.document_number ?? '');
       setBirthDate(d.birth_date ? d.birth_date.slice(0, 10) : null);
@@ -138,7 +140,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
     setFormError(null);
     const name = fullName.trim().replace(/\s+/g, ' ');
     if (name.length < 3) { setFormError('Saisissez votre nom et votre prénom, comme sur votre CIN.'); return; }
-    const first = firstName.trim().replace(/\s+/g, ' ');
+    const first = firstNameToSave(firstName, storedFirst);   // lot 4, F5
     if (first.length < 2) { setFormError('Saisissez votre prénom, comme sur votre CIN.'); return; }
     if (cities.length === 0) { setFormError("Choisissez au moins une ville d'activité."); return; }
     if (age !== null && age < 18) { setFormError('Vous devez avoir au moins 18 ans.'); return; }
@@ -203,7 +205,8 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
       const key  = `${t}:${side}`;
       const file = doc?.files.find(f => f.side === side);
       return (
-        <View key={side} style={styles.faceRow}>
+        <React.Fragment key={side}>
+        <View style={styles.faceRow}>
           <Text style={styles.faceLabel}>{SIDE_LABELS[side] ?? side}</Text>
           <Text style={[styles.faceState, file ? styles.faceSent : styles.faceMissing]}>
             {file ? (isSelfie ? '✅ Pris' : '✅ Envoyé') : (isSelfie ? 'Non pris' : 'Non envoyé')}
@@ -241,6 +244,8 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
             </View>
           )}
         </View>
+        {isSelfie && side === 'visage' ? <Text style={styles.hint}>{SELFIE_SHOWN_NOTE}</Text> : null}
+        </React.Fragment>
       );
     });
   }
@@ -302,7 +307,7 @@ export default function DriverRegistrationScreen({ navigation }: Props) {
         <TextInput style={styles.input} value={cinNumber} onChangeText={v => setCinNumber(v.toUpperCase())}
           placeholder="Ex. : AB123456" autoCapitalize="characters" maxLength={30} />
         <DateOnlyField label="Date de naissance" value={birthDate} onChange={setBirthDate}
-          maxDate={today}
+          maxDate={today} openOn={yearsAgoIsoDate(30)}
           error={age !== null && age < 18 ? 'Vous devez avoir au moins 18 ans.' : null} />
         <DateOnlyField label="Date d'expiration" value={cinExpiry} onChange={setCinExpiry}
           minDate={today} />

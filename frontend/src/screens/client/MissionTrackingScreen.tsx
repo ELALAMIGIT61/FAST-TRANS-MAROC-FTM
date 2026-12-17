@@ -32,6 +32,7 @@ import { supabase } from '../../lib/supabaseClient';
 import BackButton from '../../components/BackButton';
 import { DriverPhoto, PhotoViewer } from '../../components/client/DriverPhotos';
 import type { MissionDriverIdentity } from '../../services/missionService';
+import { formatFirstName } from '../../services/documentService';
 
 type RootStackParamList = {
   MissionTracking: { mission: Record<string, unknown> };
@@ -173,7 +174,7 @@ export default function MissionTrackingScreen({ route, navigation }: Props) {
   }, [mission.id, mission.driver_id, mission.commission_charged_at]);
 
   const driverIdentityText = driverIdentity
-    ? `👤 ${driverIdentity.first_name}  ·  🚚 ${driverIdentity.license_plate}`
+    ? `👤 ${formatFirstName(driverIdentity.first_name)}  ·  🚚 ${driverIdentity.license_plate}`
     : null;
 
   useEffect(() => {
@@ -413,7 +414,7 @@ export default function MissionTrackingScreen({ route, navigation }: Props) {
     <View style={styles.screen}>
       <BackButton />
       <View style={styles.container}>{renderStatus()}</View>
-      <PhotoViewer url={viewer?.url ?? null} title={driverIdentity?.first_name} subtitle={viewer?.subtitle}
+      <PhotoViewer url={viewer?.url ?? null} title={formatFirstName(driverIdentity?.first_name)} subtitle={viewer?.subtitle}
         onClose={() => setViewer(null)} />
       {cancelModal && (
         <CancelReasonModal

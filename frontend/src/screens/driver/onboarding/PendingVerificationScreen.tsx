@@ -4,8 +4,10 @@
 // refuse ou expire, envoyer les documents d'un nouveau vehicule) pendant l'attente.
 // Lot 2 (etape 2b) : etat des documents lu dans le registre (migrations 097, 098).
 // Lot 2 (etape 2c) : plus de « Étape 4 sur 4 » (ecran aussi montre a un chauffeur deja inscrit).
+// Lot 4 : F2 (etat relu au retour de veille), F4 (photos « Conseillées » chez un chauffeur deja valide).
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import LogoutButton from '../../../components/LogoutButton';
 import {
   View,
@@ -20,11 +22,12 @@ import { RouteProp } from '@react-navigation/native';
 import { supabase } from '../../../lib/supabaseClient';
 import {
   getMyDocuments, DriverDocumentsData, RegistryDocumentType, REGISTRY_LABELS,
+  vehiclePhotosAdvised, VEHICLE_PHOTOS_ADVISED_BADGE,
 } from '../../../services/documentService';
 import { COLORS } from '../../../constants/theme';
 import { requestRouteRefresh } from '../../../navigation/routeRefresh';
 
-type ItemState = 'pending' | 'verified' | 'rejected' | 'expired' | 'missing';
+type ItemState = 'pending' | 'verified' | 'rejected' | 'expired' | 'missing' | 'advised';
 
 interface DocItem {
   docType: RegistryDocumentType;
@@ -42,6 +45,7 @@ function statusConfig(s: ItemState) {
     case 'rejected': return { label: 'Refusé',      color: '#DC3545', icon: '❌' };
     case 'expired':  return { label: 'Expiré',      color: '#DC3545', icon: '⚠️' };
     case 'missing':  return { label: 'À compléter', color: '#DC3545', icon: '✏️' };
+    case 'advised':  return VEHICLE_PHOTOS_ADVISED_BADGE;
     default:         return { label: 'En attente',  color: '#F39C12', icon: '🟡' };
   }
 }
@@ -51,6 +55,7 @@ function statusConfig(s: ItemState) {
 function toItems(data: DriverDocumentsData): DocItem[] {
   return data.required_types.map(t => {
     const doc = data.documents.find(d => d.document_type === t);
+    if (t === 'vehicle_photos' && vehiclePhotosAdvised(data, doc)) return { docType: t, state: 'advised' as ItemState };
     if (!doc) return { docType: t, state: 'missing' as ItemState };
     if (doc.status === 'rejected') return { docType: t, state: 'rejected' as ItemState };
     if (doc.missing_sides.length > 0) return { docType: t, state: 'missing' as ItemState };
@@ -79,7 +84,9 @@ export default function PendingVerificationScreen({ navigation, route }: Props) 
   useEffect(() => {
     load();
     const unsubscribe = navigation.addListener('focus', load);
-    return unsubscribe;
+    // Lot 4 (F2) : etat relu quand l'application revient de la veille
+    const appState = AppState.addEventListener('change', s => { if (s === 'active') load(); });
+    return () => { unsubscribe(); appState.remove(); };
   }, [navigation, load]);
 
   useEffect(() => {

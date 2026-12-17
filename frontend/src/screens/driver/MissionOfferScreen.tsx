@@ -29,6 +29,7 @@ import {
 } from '../../services/realtimeService';
 import ClientRecordLine from '../../components/ClientRecordLine';
 import { DriverPhoto, PhotoViewer } from '../../components/client/DriverPhotos';
+import { formatFirstName } from '../../services/documentService';
 
 // ─── DÉRIVATION D'ÉTAT PURE ─────────────────────────────────────────────────
 
@@ -336,7 +337,7 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
                   prix, photo de cote du vehicule (validee, sans plaque) */}
               {driversInfo[offer.driver_id] ? (() => {
                 const info = driversInfo[offer.driver_id];
-                const name = info.first_name || 'Chauffeur';
+                const name = formatFirstName(info.first_name) || 'Chauffeur';   // lot 4, F5
                 const vehicleText = [
                   // A1 : libelle lisible au lieu du code interne (plateau)
                   VEHICLE_LABELS[info.vehicle_category] ?? info.vehicle_category,
