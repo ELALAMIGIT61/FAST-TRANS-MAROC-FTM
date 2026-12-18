@@ -67,10 +67,10 @@ export async function pickImageFromCamera(): Promise<{
 /**
  * Volet 4b-5 / C.1.2 — Changement de vehicule : enregistre les informations
  * du vehicule saisies par le chauffeur (comme a l'inscription, etape 1).
- * N'ecrit que les champs modifies. La plaque est ecrite dans license_plate ET
- * vehicle_registration_number (doublon historique : un seul numero, la plaque).
- * Cote base (migration 044) : la carte grise repasse en attente et le
- * chauffeur devient indisponible jusqu'a la validation de l'administrateur.
+ * N'ecrit que les champs modifies (lot 5, migration 103 : plus de recopie de la
+ * plaque dans l'ancien numero de carte grise, colonne retiree).
+ * Cote base : les documents du vehicule sont remis a completer dans le registre
+ * et le chauffeur devient indisponible jusqu'a la validation de l'administrateur.
  * Verifie qu'une ligne a bien ete modifiee (RLS : 0 ligne, aucune erreur).
  */
 export type VehicleCategoryCode = 'fourgonnette' | 'plateau' | 'grand_fourgon';
@@ -88,9 +88,6 @@ export async function saveVehicleChange(
   changes: Partial<VehicleChangeInput>
 ): Promise<{ success?: boolean; error?: string }> {
   const update: Record<string, string | number | null> = { ...changes };
-  if (changes.license_plate) {
-    update.vehicle_registration_number = changes.license_plate;
-  }
   if (Object.keys(update).length === 0) {
     return { error: 'Aucune modification à enregistrer.' };
   }
