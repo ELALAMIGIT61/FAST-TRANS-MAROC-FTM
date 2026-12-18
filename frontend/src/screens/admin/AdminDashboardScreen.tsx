@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 import { showMessage, confirmAction } from '../../utils/dialogs';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -59,22 +60,33 @@ export default function AdminDashboardScreen() {
   // Fiche du 25/11/2026 : tous les nombres sont relus a chaque retour sur
   // le tableau de bord (et plus seulement a l'ouverture), pour que les
   // compteurs baissent aussitot apres un traitement.
+  const refreshAll = useCallback(() => {
+    loadStats();
+    getReviewsToModerate().then((r) => setReviewsToModerate(r.reviews?.length ?? 0));
+    countBlockedAccounts().then(setBlockedAccounts);
+    countUnreadServerAlerts().then(setServerAlerts);
+    getSmsCreditState().then((r) =>
+      setSmsCredit({ level: r.state?.level ?? 0, remaining: r.state?.sms_remaining ?? null })
+    );
+  }, [loadStats]);
+
+  // Petit lot de corrections (18/12/2026) : tant que le tableau de bord est
+  // affiche, les nombres sont relus toutes les 30 secondes (application au
+  // premier plan seulement) ; arret des que l'on quitte l'ecran.
   useFocusEffect(
     useCallback(() => {
-      loadStats();
-      getReviewsToModerate().then((r) => setReviewsToModerate(r.reviews?.length ?? 0));
-      countBlockedAccounts().then(setBlockedAccounts);
-      countUnreadServerAlerts().then(setServerAlerts);
-      getSmsCreditState().then((r) =>
-        setSmsCredit({ level: r.state?.level ?? 0, remaining: r.state?.sms_remaining ?? null })
-      );
-    }, [loadStats])
+      refreshAll();
+      const timer = setInterval(() => {
+        if (AppState.currentState === 'active') refreshAll();
+      }, 30000);
+      return () => clearInterval(timer);
+    }, [refreshAll])
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    loadStats();
-  }, [loadStats]);
+    refreshAll();
+  }, [refreshAll]);
   const handleLogout = async () => {
     const ok = await confirmAction('Déconnexion', 'Voulez-vous vraiment vous déconnecter ?', {
       confirmLabel: 'Se déconnecter',
