@@ -129,10 +129,10 @@ serve(async (req: Request) => {
     const smsApiUrl = Deno.env.get('SMS_API_URL') ?? '';
 
     const message =
-      `Bonjour ${recipient_name}, votre colis FTM est en route !\n` +
+      `Bonjour ${recipient_name}, votre colis BiniBinak est en route !\n` +
       `De : ${pickup_city} → ${dropoff_city}\n` +
       `N° de suivi : ${tracking_number}\n` +
-      `Suivez votre colis sur l'app Fast Trans Maroc.`;
+      `Suivez votre colis sur l'application BiniBinak.`;
 
     console.log('[FTM-DEBUG] send-tracking-sms - Sending SMS', {
       tracking_number,

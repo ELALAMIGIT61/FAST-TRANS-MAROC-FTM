@@ -69,7 +69,7 @@ async function notifyDocumentExpiry(
     driverProfileId,
     'document_expiry',
     `${urgency}${docLabel} expire dans ${daysLeft} jours`,
-    `Votre ${docLabel} expire le ${expiryDate}. Renouvelez-le pour rester actif sur FTM.`,
+    `Votre ${docLabel} expire le ${expiryDate}. Renouvelez-le pour rester actif sur BiniBinak.`,
     { document_type: documentType, expiry_date: expiryDate, days_left: daysLeft, screen: 'DocumentStatusScreen' }
   );
 }
