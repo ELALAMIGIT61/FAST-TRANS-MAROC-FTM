@@ -39,7 +39,7 @@ interface TransactionConfig {
 const TRANSACTION_CONFIG: Record<string, TransactionConfig> = {
   commission: {
     icon: '💸',
-    label: 'Commission FTM',
+    label: 'Commission BiniBinak',
     color: '#DC3545',
     sign: '−',
   },

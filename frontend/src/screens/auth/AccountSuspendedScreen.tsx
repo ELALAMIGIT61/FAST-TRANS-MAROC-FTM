@@ -14,7 +14,7 @@ export default function AccountSuspendedScreen() {
       <Text style={styles.emoji}>🚫</Text>
       <Text style={styles.title}>Compte suspendu</Text>
       <Text style={styles.text}>
-        Votre compte a été suspendu. Pour plus d'informations, contactez le service Fast Trans Maroc.
+        Votre compte a été suspendu. Pour plus d'informations, contactez le service BiniBinak.
       </Text>
       <LogoutButton style={styles.logout} />
     </View>

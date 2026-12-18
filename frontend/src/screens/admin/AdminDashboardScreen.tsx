@@ -137,7 +137,7 @@ export default function AdminDashboardScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.title}>🛡️ Admin FTM</Text>
+        <Text style={styles.title}>🛡️ Admin BiniBinak</Text>
         <NotificationBell />
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Text style={styles.logoutButtonText}>🚪 Se déconnecter</Text>

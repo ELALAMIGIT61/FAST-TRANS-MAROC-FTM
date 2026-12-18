@@ -126,7 +126,7 @@ export default function ProfileSetupScreen({ navigation, route, onProfileCreated
           >
             {t("driver")}
           </Text>
-          <Text style={styles.roleDesc}>Devenez transporteur FTM</Text>
+          <Text style={styles.roleDesc}>Devenez transporteur BiniBinak</Text>
         </TouchableOpacity>
       </View>
 

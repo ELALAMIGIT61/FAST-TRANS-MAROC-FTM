@@ -158,14 +158,14 @@ export default function VoiceChatScreen({
       {/* A1 : retour a l'ecran de la mission (aucun en-tete natif) */}
       <BackButton />
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>💬 Chat vocal — Mission FTM...{missionNumber.slice(-3)}</Text>
+        <Text style={styles.headerTitle}>💬 Chat vocal — Mission n° …{missionNumber.slice(-3)}</Text>
         <Text style={styles.headerSub}>Messages vocaux en Darija</Text>
       </View>
 
       {/* Avertissement sécurité */}
       <View style={styles.securityBanner}>
         <Text style={styles.securityBannerText}>
-          🔒 Toutes les communications concernant cette mission doivent passer exclusivement par l'application FTM.
+          🔒 Toutes les communications concernant cette mission doivent passer exclusivement par l'application BiniBinak.
         </Text>
       </View>
 

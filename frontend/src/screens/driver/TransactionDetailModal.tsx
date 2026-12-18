@@ -30,7 +30,7 @@ interface TransactionConfig {
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 const TRANSACTION_CONFIG: Record<string, TransactionConfig> = {
-  commission: { icon: '💸', label: 'Commission FTM', color: '#DC3545', sign: '−' },
+  commission: { icon: '💸', label: 'Commission BiniBinak', color: '#DC3545', sign: '−' },
   topup:      { icon: '💰', label: 'Recharge',        color: '#28A745', sign: '+' },
   refund:     { icon: '↩️', label: 'Remboursement',   color: '#28A745', sign: '+' },
 };

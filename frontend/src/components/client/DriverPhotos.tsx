@@ -80,7 +80,7 @@ export function PhotoViewer({ url, title, subtitle, onClose }: ViewerProps) {
           {title ? <Text style={styles.viewerTitle}>{title}</Text> : null}
           {subtitle ? <Text style={styles.viewerSub}>{subtitle}</Text> : null}
           {url ? <Image source={{ uri: url }} style={styles.viewerImage} resizeMode="contain" /> : null}
-          <Text style={styles.viewerFoot}>Photo vérifiée par FTM</Text>
+          <Text style={styles.viewerFoot}>Photo vérifiée par BiniBinak</Text>
         </View>
       </View>
     </Modal>

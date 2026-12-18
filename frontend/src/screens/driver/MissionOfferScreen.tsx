@@ -353,7 +353,7 @@ export default function MissionOfferScreen({ missionId, role, driverId, onMissio
                         onPress={(url) => setViewer({ url, title: name, subtitle: 'Photo du chauffeur' })} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.driverName}>{name}</Text>
-                        <Text style={styles.verifiedText}>✅ Identité vérifiée par FTM</Text>
+                        <Text style={styles.verifiedText}>✅ Identité vérifiée par BiniBinak</Text>
                       </View>
                       <Text style={styles.offerPrice}>{offer.offered_price} DH</Text>
                     </View>

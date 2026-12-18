@@ -23,7 +23,7 @@ type Translations = Record<TranslationKey, string>;
  
 const TRANSLATIONS: Record<LanguagePreference, Translations> = {
   fr: {
-    welcome:       'Bienvenue sur Fast Trans Maroc',
+    welcome:       'Bienvenue sur BiniBinak',
     phone_label:   'Votre numéro de téléphone',
     send_otp:      'Envoyer le code',
     verify_otp:    'Confirmer',
@@ -37,7 +37,7 @@ const TRANSLATIONS: Record<LanguagePreference, Translations> = {
     error_otp:     'Code incorrect ou expiré.',
   },
   ar: {
-    welcome:       'مرحباً بك في فاست ترانس المغرب',
+    welcome:       'مرحباً بك في بيني بينك',
     phone_label:   'رقم هاتفك',
     send_otp:      'إرسال الرمز',
     verify_otp:    'تأكيد',

@@ -54,11 +54,13 @@ export default function PhoneInputScreen({ navigation }: Props) {
     >
       {/* Logo placeholder */}
       <View style={styles.logoContainer}>
-        <Text style={styles.logoText}>🚚 FTM</Text>
+        <Text style={styles.logoText}>🚚 BiniBinak</Text>
       </View>
  
       <Text style={styles.title}>{t('welcome')}</Text>
-      <Text style={styles.subtitle}>Fast Trans Maroc | فاست ترانس المغرب</Text>
+      {/* Marque BiniBinak (fiche du 18/12/2026, Q61) : slogan en francais puis en arabe, plus grand */}
+      <Text style={styles.slogan}>{'Rapide, Pratique & Juste'}</Text>
+      <Text style={styles.sloganAr}>سريع، عملي و عادل</Text>
  
       {/* Champ téléphone */}
       <View style={styles.phoneRow}>
@@ -113,7 +115,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   logoText: {
-    fontSize: 48,
+    fontSize: 40,
   },
   title: {
     fontSize: FONT_SIZES.xl,
@@ -122,8 +124,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: SPACING.sm,
   },
-  subtitle: {
-    fontSize: FONT_SIZES.sm,
+  slogan: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    marginBottom: SPACING.xs,
+  },
+  sloganAr: {
+    fontSize: 20,
     color: COLORS.textMuted,
     textAlign: 'center',
     marginBottom: SPACING.xl,

@@ -228,7 +228,7 @@ export default function WalletTopupScreen() {
         {/* Info note */}
         <View style={styles.noteBox}>
           <Text style={styles.noteText}>
-            {'\u2139\ufe0f'} Votre demande sera examinée par l'équipe FTM. Le solde sera crédité après validation du paiement.
+            {'\u2139\ufe0f'} Votre demande sera examinée par l'équipe BiniBinak. Le solde sera crédité après validation du paiement.
           </Text>
         </View>
 

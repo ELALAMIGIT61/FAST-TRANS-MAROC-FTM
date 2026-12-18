@@ -63,7 +63,7 @@ export default function TrackingInputScreen(): JSX.Element {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.logo}>📦 FTM</Text>
+      <Text style={styles.logo}>📦 BiniBinak</Text>
       <Text style={styles.title}>Suivre votre colis</Text>
 
       <TextInput

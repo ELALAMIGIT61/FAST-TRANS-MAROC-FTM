@@ -35,24 +35,24 @@ export const NOTIF_ICONS: Record<string, string> = {
 
 export async function setupNotificationChannels(): Promise<void> {
   await Notifications.setNotificationChannelAsync('ftm_missions', {
-    name:       'Missions FTM',
+    name:       'Missions BiniBinak',
     importance: Notifications.AndroidImportance.HIGH,
     sound:      'default',
     vibrationPattern: [0, 250, 250, 250],
   });
   await Notifications.setNotificationChannelAsync('ftm_wallet', {
-    name:       'Wallet FTM',
+    name:       'Wallet BiniBinak',
     importance: Notifications.AndroidImportance.HIGH,
     sound:      'default',
   });
   await Notifications.setNotificationChannelAsync('ftm_documents', {
-    name:       'Documents FTM',
+    name:       'Documents BiniBinak',
     importance: Notifications.AndroidImportance.DEFAULT,
     sound:      'default',
   });
   // Session 3.4 : categorie utilisee par le serveur pour les autres types
   await Notifications.setNotificationChannelAsync('ftm_default', {
-    name:       'Notifications FTM',
+    name:       'Notifications BiniBinak',
     importance: Notifications.AndroidImportance.DEFAULT,
     sound:      'default',
   });
