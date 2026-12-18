@@ -46,6 +46,8 @@ const CHANNEL_BY_TYPE: Record<string, string> = {
   offer_update:       'ftm_missions',
   parcel_status:      'ftm_missions',
   voice_channel_opened: 'ftm_missions',
+  // Migration 105 : proposition de nouvelle date de chargement et ses suites
+  mission_time_change: 'ftm_missions',
   // A1 F9 (migration 071) : rappel et clotures automatiques, priorite haute
   mission_start_reminder: 'ftm_missions',
   mission_not_started:    'ftm_missions',
